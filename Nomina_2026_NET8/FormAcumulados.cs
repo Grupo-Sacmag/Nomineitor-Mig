@@ -20,6 +20,10 @@ namespace Nomina_2026_NET8
         // ── Estado interno ────────────────────────────────────────────────
         private List<EmpleadoAcumulado> _empleados = new();
         private List<EmpleadoAcumulado> _empleadosFiltrados = new();
+        
+        // Documentos JSON cifrados del directorio seleccionado.
+        // Se cargan una sola vez al abrir el acumulador.
+        private readonly List<(string Ruta, NominaDocumentoV3 Documento)> _nominasJson = new();
         private bool _excluirUltimaDic = false;
         private bool _excluirEspeciales = false;
         private bool _soloActivos = false;
@@ -355,11 +359,254 @@ namespace Nomina_2026_NET8
 
         private void CargarListaEmpleados()
         {
-            _empleados = LeerEmpleados(Path.Combine(BaseRuta, "personal.dno"),
-                Path.Combine(BaseRuta, "Bnxcla.dno"));
+            if (!ModoNOM)
+            {
+                CargarListaEmpleadosJson();
+                return;
+            }
+
+            // Se conserva la lectura independiente de VB6.
+            _empleados = LeerEmpleados(Path.Combine(BaseRuta, "personal.dno"), Path.Combine(BaseRuta, "Bnxcla.dno"));
             _empleadosFiltrados = new List<EmpleadoAcumulado>(_empleados);
             RefrescarDgvPersonal();
         }
+
+
+        private void CargarListaEmpleadosJson()
+        {
+            if (!Directory.Exists(BaseRuta))
+                throw new DirectoryNotFoundException("No existe el directorio seleccionado.");
+
+            _nominasJson.Clear();
+
+            var identificadores = new HashSet<Guid>();
+            var rutas = Directory.EnumerateFiles(BaseRuta).Where(f => Path.GetExtension(f).Equals(".json", StringComparison.OrdinalIgnoreCase)).OrderBy(f => f).ToList();
+
+            foreach (string ruta in rutas)
+            {
+                NominaDocumentoV3 documento;
+
+                try
+                {
+                    documento = NominaJsonService.CargarV3(ruta);
+                }
+                catch (Exception ex)
+                {
+                    throw new InvalidDataException($"No se pudo leer la nómina " + $"'{Path.GetFileName(ruta)}'.\n\n" + ex.Message, ex);
+                }
+
+                // Evitar acumular dos copias del mismo documento.
+                if (!identificadores.Add(documento.IdArchivo))
+                {
+                    throw new InvalidDataException("El directorio contiene dos archivos con el mismo IdArchivo.\n\n" + $"Archivo duplicado: {Path.GetFileName(ruta)}");
+                }
+
+                _nominasJson.Add((ruta, documento));
+            }
+
+            // No acumular ejercicios distintos accidentalmente.
+            var ejercicios = _nominasJson.Select(x => x.Documento.Anio).Distinct().OrderBy(x => x).ToList();
+
+            if (ejercicios.Count > 1)
+            {
+                throw new InvalidDataException("El directorio contiene nóminas de varios ejercicios fiscales: " + string.Join(", ", ejercicios) + ".\n\nSelecciona un directorio por ejercicio.");
+            }
+
+            // Construir el listado usando el ID y nombre guardados en cada nómina.
+            _empleados = _nominasJson.SelectMany(x => x.Documento.Empleados.Select(e => new
+            {
+                e.IdEmpleado,
+                e.Nombre,
+                x.Documento.FechaCreacionUtc
+            })).GroupBy(x => x.IdEmpleado).Select(grupo =>
+            {
+                var ultimo = grupo.OrderByDescending(x => x.FechaCreacionUtc).First();
+                return new EmpleadoAcumulado
+                {
+                    Id = grupo.Key,
+                    Nombre = ultimo.Nombre,
+                    RFCE = "",
+                    IMSSE = "",
+                    CURPE = "",
+                    FechaAltaE = "",
+                    FechaBajaE = "",
+                    BanamexE = ""
+                };
+            }).OrderBy(e => e.Id).ToList();
+
+            _empleadosFiltrados = new List<EmpleadoAcumulado>(_empleados);
+
+            // El JSON contiene datos de nómina, no todos los campos administrativos del expediente.
+            foreach (DataGridViewColumn columna in dgvPersonalEncontrado.Columns)
+            {
+                columna.Visible = columna.Name == "Id" || columna.Name == "NombreCompleto";
+            }
+
+            ConfigurarColumnasAcumuladoJson();
+            RefrescarDgvPersonal();
+        }
+
+
+        private void ConfigurarColumnasAcumuladoJson()
+        {
+            dgvAcumulado.Rows.Clear();
+            dgvAcumulado.Columns.Clear();
+            dgvAcumulado.AllowUserToAddRows = false;
+
+            void AgregarColumna(string nombre, string titulo, bool esImporte = true)
+            {
+                var columna = new DataGridViewTextBoxColumn
+                {
+                    Name = nombre,
+                    HeaderText = titulo,
+                    ReadOnly = true,
+                    SortMode = DataGridViewColumnSortMode.NotSortable,
+                    Width = esImporte ? 155 : 180
+                };
+
+                if (esImporte)
+                {
+                    columna.DefaultCellStyle.Format = "N2";
+                    columna.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+                }
+
+                dgvAcumulado.Columns.Add(columna);
+            }
+
+            AgregarColumna("Archivo", "Archivo", false);
+            AgregarColumna("DiasT", "Días trabajados");
+
+            var registros = _nominasJson.SelectMany(x => x.Documento.Empleados).ToList();
+            var conceptos = registros.SelectMany(e => e.Conceptos.Keys).Union(registros.SelectMany(e => e.Exenciones.Keys), StringComparer.OrdinalIgnoreCase).Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(x => x).ToList();
+            var conceptosExentos = registros.SelectMany(e => e.Exenciones.Keys).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            // Cada concepto bruto conserva su identidad.
+            // Su columna exenta aparece inmediatamente después, cuando alguno de los archivos la utiliza.
+            foreach (string clave in conceptos)
+            {
+                AgregarColumna("C_" + clave, clave);
+
+                if (conceptosExentos.Contains(clave))
+                {
+                    AgregarColumna("E_" + clave, "Exenta: " + clave);
+                }
+            }
+
+            var deducciones = registros.SelectMany(e => e.Deducciones.Keys).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
+
+            foreach (string clave in deducciones)
+            {
+                AgregarColumna("D_" + clave, "Deducción: " + clave);
+            }
+
+            // Totales originales guardados en cada JSON.
+            AgregarColumna("TotalIngresos", "Total ingresos");
+            AgregarColumna("TotalExento", "Total exento");
+            AgregarColumna("IngresoGravableInicial", "Ingreso gravable inicial");
+            AgregarColumna("TotalDeducciones", "Total deducciones");
+            AgregarColumna("Neto", "Neto");
+        }
+
+
+        private IEnumerable<(string Ruta, NominaDocumentoV3 Documento)> ObtenerNominasJsonFiltradas()
+        {
+            int mesInicio = MesSeleccionado(cbMesInicio, 1);
+            int mesFinal = MesSeleccionado(cbMesFinal, 12);
+
+            return _nominasJson.Where(x =>
+                {
+                    var doc = x.Documento;
+
+                    if (doc.Mes < mesInicio || doc.Mes > mesFinal)
+                        return false;
+
+                    bool esNormal = string.Equals(doc.TipoNomina, "Normal", StringComparison.OrdinalIgnoreCase);
+
+                    if (_excluirEspeciales && !esNormal)
+                        return false;
+
+                    if (_excluirUltimaDic && esNormal && doc.Mes == 12 && string.Equals(doc.Quincena, "Segunda", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return false;
+                    }
+
+                    return true;
+                }).OrderBy(x => x.Documento.Anio).ThenBy(x => x.Documento.Mes).ThenBy(x => x.Documento.FechaCreacionUtc);
+        }
+
+        private void AgregarFilaJson(string archivo, IEnumerable<NominaEmpleadoV3> empleados)
+        {
+            var registros = empleados.ToList();
+
+            if (registros.Count == 0)
+                return;
+
+            bool hayMovimiento = registros.Any(e => e.DiasTrabajados != 0m || e.Conceptos.Count > 0 || e.Exenciones.Count > 0 || e.Deducciones.Count > 0 || e.TotalIngresos != 0m ||
+            e.TotalDeducciones != 0m || e.Neto != 0m);
+
+            if (!hayMovimiento)
+                return;
+
+            int indice = dgvAcumulado.Rows.Add();
+            var fila = dgvAcumulado.Rows[indice];
+
+            fila.Cells["Archivo"].Value = archivo;
+
+            decimal Sumar(Func<NominaEmpleadoV3, decimal> obtener)
+            {
+                return registros.Sum(obtener);
+            }
+
+            fila.Cells["DiasT"].Value = Sumar(e => e.DiasTrabajados);
+            fila.Cells["TotalIngresos"].Value = Sumar(e => e.TotalIngresos);
+            fila.Cells["TotalExento"].Value = Sumar(e => e.TotalExento);
+            fila.Cells["IngresoGravableInicial"].Value = Sumar(e => e.IngresoGravableInicial);
+            fila.Cells["TotalDeducciones"].Value = Sumar(e => e.TotalDeducciones);
+            fila.Cells["Neto"].Value = Sumar(e => e.Neto);
+
+            foreach (DataGridViewColumn columna in dgvAcumulado.Columns)
+            {
+                string nombre = columna.Name;
+                Dictionary<string, decimal> ObtenerDiccionario(NominaEmpleadoV3 e, string prefijo)
+                {
+                    return prefijo switch
+                    {
+                        "C_" => e.Conceptos,
+                        "E_" => e.Exenciones,
+                        "D_" => e.Deducciones,
+                        _ => null
+                    };
+                }
+
+                string prefijo;
+
+                if (nombre.StartsWith("C_"))
+                    prefijo = "C_";
+                else if (nombre.StartsWith("E_"))
+                    prefijo = "E_";
+                else if (nombre.StartsWith("D_"))
+                    prefijo = "D_";
+                else
+                    continue;
+
+                string clave = nombre.Substring(2);
+                decimal total = 0m;
+
+                foreach (var empleado in registros)
+                {
+                    var diccionario = ObtenerDiccionario(empleado, prefijo);
+
+                    if (diccionario != null && diccionario.TryGetValue(clave, out decimal importe))
+                    {
+                        total += importe;
+                    }
+                }
+
+                fila.Cells[nombre].Value = total;
+            }
+        }
+
 
         // Privado — solo lo usa CargarListaEmpleados
         private Dictionary<int, string> LeerCurp(string rutaPerOtre)
@@ -449,26 +696,48 @@ namespace Nomina_2026_NET8
         {
             dgvAcumulado.Rows.Clear();
             dgvAcumulado.SuspendLayout();
-            var archivos = ObtenerArchivosValidos();
 
-            if (ModoNOM) CargarFilasNOM(idEmpleado, archivos);
-            else CargarFilasJSON(idEmpleado, archivos);
+            try
+            {
+                if (ModoNOM)
+                {
+                    CargarFilasNOM(idEmpleado, ObtenerArchivosValidos());
+                }
+                else
+                {
+                    CargarFilasJSON(idEmpleado);
+                }
 
-            AgregarFilaAcumulado();
-            dgvAcumulado.ResumeLayout();
+                AgregarFilaAcumulado();
+            }
+            finally
+            {
+                dgvAcumulado.ResumeLayout();
+            }
         }
 
         private void CargarAcumuladoTotal()
         {
             dgvAcumulado.Rows.Clear();
             dgvAcumulado.SuspendLayout();
-            var archivos = ObtenerArchivosValidos();
 
-            if (ModoNOM) CargarTotalesNOM(archivos);
-            else CargarTotalesJSON(archivos);
+            try
+            {
+                if (ModoNOM)
+                {
+                    CargarTotalesNOM(ObtenerArchivosValidos());
+                }
+                else
+                {
+                    CargarTotalesJSON();
+                }
 
-            AgregarFilaAcumulado();
-            dgvAcumulado.ResumeLayout();
+                AgregarFilaAcumulado();
+            }
+            finally
+            {
+                dgvAcumulado.ResumeLayout();
+            }
         }
 
         // ── Lectura NOM ───────────────────────────────────────────────────
@@ -548,67 +817,24 @@ namespace Nomina_2026_NET8
             }
         }
 
-        // ── Lectura JSON ──────────────────────────────────────────────────
 
-        private void CargarFilasJSON(int idEmpleado, List<string> archivos)
+        private void CargarFilasJSON(int idEmpleado)
         {
-            foreach (string rutaJson in archivos)
+            foreach (var item in ObtenerNominasJsonFiltradas())
             {
-                try
-                {
-                    // Usa NominaJsonService en lugar del método estático del Form
-                    var lista = NominaJsonService.Cargar(rutaJson);
-                    var reg = lista.FirstOrDefault(x => x.idNomina == idEmpleado.ToString());
-                    if (reg == null) continue;
-
-                    decimal premPunt = reg.hsNorm + reg.hsDobles + reg.hsTriples;
-                    AgregarFilaDatos(Path.GetFileName(rutaJson), reg.DiasT, reg.Sueldo, premPunt, reg.OF, reg.Pvacacional, reg.Otras, 0m, 0m, 
-                        reg.PercExenta, reg.TotalIngr, reg.ISTP, reg.SubPEmpl, 0m, reg.ISTP, 0m, 0m, reg.IMSS, reg.Prestamos, reg.PensionAlimenticia,
-                        reg.Fonacot, reg.Infonavit);
-                }
-                catch { }
+                var empleados = item.Documento.Empleados.Where(e => e.IdEmpleado == idEmpleado);
+                AgregarFilaJson(item.Documento.NombreArchivo, empleados);
             }
         }
 
-        private void CargarTotalesJSON(List<string> archivos)
+        private void CargarTotalesJSON()
         {
-            foreach (string rutaJson in archivos)
+            foreach (var item in ObtenerNominasJsonFiltradas())
             {
-                try
-                {
-                    var lista = NominaJsonService.Cargar(rutaJson);
-                    if (lista?.Count == 0) continue;
-
-                    decimal dias = 0, sueldo = 0, premPunt = 0, of = 0, pvac = 0, otras = 0, exenta = 0, istp = 0, subPEmpl = 0, imss = 0, 
-                        prest = 0, pension = 0, fonacot = 0, infonavit = 0;
-
-                    foreach (var reg in lista)
-                    {
-                        dias += reg.DiasT;
-                        sueldo += reg.Sueldo;
-                        premPunt += reg.hsNorm + reg.hsDobles + reg.hsTriples;
-                        of += reg.OF;
-                        pvac += reg.Pvacacional;
-                        otras += reg.Otras;
-                        exenta += reg.PercExenta;
-                        istp += reg.ISTP;
-                        subPEmpl += reg.SubPEmpl;
-                        imss += reg.IMSS;
-                        prest += reg.Prestamos;
-                        pension += reg.PensionAlimenticia;
-                        fonacot += reg.Fonacot;
-                        infonavit += reg.Infonavit;
-                    }
-
-                    decimal totalIngr = sueldo + premPunt + of + pvac + otras + exenta;
-                    if (totalIngr == 0) continue;
-
-                    AgregarFilaDatos(Path.GetFileName(rutaJson), dias, sueldo, premPunt, of, pvac, otras, 0m, 0m, exenta, totalIngr, istp, 
-                        subPEmpl, 0m, istp, 0m, 0m, imss, prest, pension, fonacot, infonavit);
-                }
-                catch { }
+                AgregarFilaJson(item.Documento.NombreArchivo, item.Documento.Empleados);
             }
         }
+
 
         // ── Helpers de lectura binaria ────────────────────────────────────
         private NomRegistro? LeerRegistroNOM(string rutaNom, int idEmpleado)
@@ -1049,6 +1275,12 @@ namespace Nomina_2026_NET8
 
         private void RefrescarAcumuladoActual()
         {
+            if (chckboxTotalAcumulado.Checked)
+            {
+                CargarAcumuladoTotal();
+                return;
+            }
+
             if (dgvPersonalEncontrado.SelectedRows.Count == 0) return;
 
             var row = dgvPersonalEncontrado.SelectedRows[0];

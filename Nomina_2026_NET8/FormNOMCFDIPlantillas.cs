@@ -246,6 +246,52 @@ namespace NOMINA_2025
             Set(row, "ValorUnitario", Fmt(tPer));
             Set(row, "Importe", Fmt(tPer));
 
+
+            if (e.EsEspecialCSharp)
+            {
+                // El subsidio en el DTO ya tiene signo positivo cuando fue entregado al empleado.
+                decimal subsidioEntregado = e.Subsidio;
+
+                if (subsidioEntregado < 0m)
+                {
+                    throw new InvalidOperationException($"El subsidio del empleado {e.NumeroEmpleado} tiene un signo incompatible con Otros Pagos.");
+                }
+
+                // La captura resta el subsidio de las deducciones.
+                // En CFDI el subsidio se informa como Otro Pago.
+                decimal deduccionesCFDI = e.TotalDeducciones + subsidioEntregado;
+                decimal subtotalCFDI = e.TotalIngresos + subsidioEntregado;
+                decimal otrasDeducciones = deduccionesCFDI - e.ISR;
+
+                if (otrasDeducciones < 0m || e.Exento < 0m || e.Exento > e.TotalIngresos || Math.Abs(e.TotalIngresos - e.Exento - e.Gravado) > 0.01m || Math.Abs(subtotalCFDI - deduccionesCFDI - e.Neto) > 0.01m)
+                {
+                    throw new InvalidOperationException($"Los importes CFDI del empleado " + $"{e.NumeroEmpleado} son inconsistentes.");
+                }
+
+                // Solo presentación CFDI: no modificar el Neto ni recalcular impuestos.
+                Set(row, "Total", Fmt(e.Neto));
+                Set(row, "Subtotal", Fmt(subtotalCFDI));
+                Set(row, "Descuento", Fmt(deduccionesCFDI));
+                Set(row, "TotalGravadoPercepciones", Fmt(e.Gravado));
+                Set(row, "TotalExcentoPercepciones", Fmt(e.Exento));
+                Set(row, "TotalPercepciones", Fmt(e.TotalIngresos));
+                Set(row, "TotalOtrosPagos", Fmt(subsidioEntregado));
+                Set(row, "TotalDeducciones", Fmt(deduccionesCFDI));
+
+                // Separaciones nuevas permanecen bloqueadas hasta completar sus datos fiscales específicos.
+                Set(row, "TotalSueldos", Fmt(e.TotalIngresos));
+                Set(row, "TotalSeparacionIndemnizacion", Fmt(0m));
+                Set(row, "TotalOtrasDeducciones", Fmt(otrasDeducciones));
+                Set(row, "TotalImpuestosRetenidos", Fmt(e.ISR));
+                Set(row, "ValorUnitario", Fmt(subtotalCFDI));
+                Set(row, "Importe", Fmt(subtotalCFDI));
+
+                // Identificadores del CFDI de nómina actual.
+                Set(row, "Moneda", "MXN");
+                Set(row, "UsoCFDI", "CN01");
+            }
+
+
             // Usa NumerosEnLetras.Convertir en lugar del método local
             Set(row, "TotalConLetra", NumerosEnLetras.Convertir(tNeto));
 
@@ -299,6 +345,12 @@ namespace NOMINA_2025
 
         private void LlenarSegundaPlantilla(DataGridViewRow row, DatosCFDIEmpleado e)
         {
+            if (e.EsEspecialCSharp)
+            {
+                LlenarSegundaPlantillaEspecialCSharp(row, e);
+                return;
+            }
+
             Set(row, "RFC", e.RFC ?? "");
             Set(row, "P001G", Fmt(e.Salario));          // sueldos gravados
 
@@ -390,6 +442,105 @@ namespace NOMINA_2025
 
             Set(row, "BANDERA", 1);
         }
+
+
+        private void LlenarSegundaPlantillaEspecialCSharp(DataGridViewRow row, DatosCFDIEmpleado e)
+        {
+            // Inicializar todas las columnas del formato.
+            foreach (string columna in ColumnasSegundaPlantilla)
+            {
+                if (columna != "RFC" && columna != "BANDERA")
+                    Set(row, columna, Fmt(0m));
+            }
+
+            Set(row, "RFC", e.RFC ?? "");
+
+            decimal brutoRepresentado = 0m;
+            decimal exentoRepresentado = 0m;
+
+            // Registrar importe gravado y exento a partir de un único importe bruto.
+            void Percepcion(string colGravada, string colExenta, decimal bruto, decimal exento)
+            {
+                if (bruto < 0m || exento < 0m || exento > bruto)
+                {
+                    throw new InvalidOperationException($"Percepción inválida para el empleado " + $"{e.NumeroEmpleado}: {colGravada}.");
+                }
+
+                if (!dgvPlantillas.Columns.Contains(colGravada) || !dgvPlantillas.Columns.Contains(colExenta))
+                {
+                    throw new InvalidOperationException("La plantilla no contiene las columnas " + $"{colGravada} y {colExenta}.");
+                }
+
+                Set(row, colGravada, Fmt(bruto - exento));
+                Set(row, colExenta, Fmt(exento));
+
+                brutoRepresentado += bruto;
+                exentoRepresentado += exento;
+            }
+
+            // Sueldo, si existe en la captura especial.
+            if (e.Salario < 0m)
+                throw new InvalidOperationException("El salario no puede ser negativo.");
+
+            Set(row, "P001G", Fmt(e.Salario));
+            brutoRepresentado += e.Salario;
+
+            switch (e.TipoEspecialCSharp)
+            {
+                case "Aguinaldo":
+                    Percepcion("P002G", "P002E", e.Aguinaldo, e.ExentaAguinaldo);
+                    break;
+
+                case "PTU":
+                    Percepcion("P003G", "P003E", e.PTU1, e.ExentaPTU);
+                    break;
+
+                case "Bono":
+                    // Bono genérico: otros ingresos por salarios.
+                    // No confundirlo con premio por puntualidad.
+                    Percepcion("P038G", "P038E", e.Bono, 0m);
+                    break;
+
+                case "Otra"
+                    when PerfilColumnasNomina.Normalizar(e.MotivoEspecialCSharp).Contains("VACAC"):
+
+                    // La prima vacacional especial se captura en Otras, pero se reporta como P021.
+                    Percepcion("P021G", "P021E", e.Otras, e.ExentaPrimaVacacional);
+                    break;
+
+                default:
+                    throw new InvalidOperationException("No existe una correspondencia CFDI definida para el motivo: " + e.MotivoEspecialCSharp);
+            }
+
+            // Comprobar que ninguna percepción o exenta haya quedado sin representar en la plantilla.
+            if (Math.Abs(brutoRepresentado - e.TotalIngresos) > 0.01m || Math.Abs(exentoRepresentado - e.Exento) > 0.01m)
+            {
+                throw new InvalidOperationException($"Los conceptos CFDI del empleado " + $"{e.NumeroEmpleado} no coinciden con los importes originales.");
+            }
+
+            // Deducciones ya calculadas en FormCaptura.
+            Set(row, "D001", Fmt(e.IMSS));
+            Set(row, "D002", Fmt(e.ISR));
+            Set(row, "D004", Fmt(e.Prestamos));
+            Set(row, "D007", Fmt(e.PensionAlimenticia));
+            Set(row, "D010", Fmt(e.INFONAVIT));
+            Set(row, "D011", Fmt(e.FONACOT));
+
+            // El subsidio entregado se representa
+            // como Otro Pago, nunca como percepción exenta.
+            Set(row, "OP002", Fmt(e.Subsidio));
+
+            decimal deduccionesRepresentadas = e.IMSS + e.ISR + e.Prestamos + e.PensionAlimenticia + e.INFONAVIT + e.FONACOT;
+            decimal deduccionesCFDI = e.TotalDeducciones + e.Subsidio;
+
+            if (Math.Abs(deduccionesRepresentadas - deduccionesCFDI) > 0.01m)
+            {
+                throw new InvalidOperationException($"Las deducciones CFDI del empleado " + $"{e.NumeroEmpleado} no coinciden con las de su captura.");
+            }
+
+            Set(row, "BANDERA", 1);
+        }
+
 
         // ── Helpers ───────────────────────────────────────────────────────
         private static string Fmt(decimal v) => v.ToString("#,##0.00", CultureInfo.InvariantCulture);

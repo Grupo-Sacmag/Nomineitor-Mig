@@ -108,5 +108,18 @@ namespace Nomina_2026_NET8
         public decimal SueldoVacaciones { get; set; }
         public decimal AguinaldoFiniquito { get; set; }
         public decimal PrimaVacacionalFiniquito { get; set; }
+
+        // Identificación de la captura C# especial.
+        public bool EsEspecialCSharp { get; set; }
+        public string TipoEspecialCSharp { get; set; } = "";
+        public string MotivoEspecialCSharp { get; set; } = "";
+
+        // Desglose exento original del grid.
+        // No son percepciones adicionales.
+        public decimal ExentaAguinaldo { get; set; }
+        public decimal ExentaPTU { get; set; }
+        public decimal ExentaPrimaVacacional { get; set; }
+        public decimal ExentaPrimaAntiguedad { get; set; }
+        public decimal ExentaIndemnizacion { get; set; }
     }
 }

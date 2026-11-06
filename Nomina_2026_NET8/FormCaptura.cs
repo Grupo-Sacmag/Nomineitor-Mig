@@ -18,6 +18,9 @@ namespace NOMINA_2025
 {
     public partial class FormCaptura : Form
     {
+        // Distingue la lectura histórica VB6 de una captura o un JSON nuevo de C#.
+        private bool _nominaAbiertaDesdeVB6 = false;
+
         // ── Variables de estado ───────────────────────────────────────────
         private int anio = DateTime.Now.Year;
         private int mesSeleccionado = DateTime.Now.Month;
@@ -64,6 +67,13 @@ namespace NOMINA_2025
         private readonly string[] _columnasMovimientoNominaEspecial = { "DiasTrabajados", "Salario", "hsNorm", "hsDobles", "hsTriples", "OF", "PVacac", "Otras",
             "PercExenta", "TotIngr", "Ispt", "SubEmp", "IMSS", "Prestamos", "FONACOT", "PensionAliment", "INFONAVIT", "TotDeduc", "NETO" };
         private static readonly string[] _columnasDeConcepto = { "DiasTrabajados", "Salario", "hsNorm", "hsDobles", "hsTriples", "OF", "PVacac", "Otras", "PercExenta" };
+        private static readonly Dictionary<string, string> _brutoPorExentaSeparacion = new()
+        {
+            ["ExAguinaldo"] = "hsDobles",
+            ["ExPrimaAntiguedad"] = "hsTriples",
+            ["ExIndemnizacion"] = "OF",
+            ["ExPrimaVacacional"] = "PVacac"
+        };
 
         // ── Ordenamiento ──────────────────────────────────────────────────
         private int _ultimaColumnaOrdenada = -1;
@@ -107,7 +117,7 @@ namespace NOMINA_2025
                     .OrderBy(emp => emp.ApellidoP).ThenBy(emp => emp.ApellidoM).ThenBy(emp => emp.Nombre).ToList();
 
                 _empleadosActivos = _personalService.ObtenerTodos().Where(emp => !string.IsNullOrWhiteSpace(emp.Nombre) && !string.IsNullOrWhiteSpace(emp.ApellidoP) &&
-                EsVigenteEnPeriodo(emp.FechaBaja, AnioEmpresa)).OrderBy(emp => emp.ApellidoP).ThenBy(emp => emp.ApellidoM).ThenBy(emp => emp.Nombre).ToList();
+                EsVigenteEnPeriodo(ObtenerFechaBajaVigente(emp), AnioEmpresa)).OrderBy(emp => emp.ApellidoP).ThenBy(emp => emp.ApellidoM).ThenBy(emp => emp.Nombre).ToList();
 
                 InicializarServicioCalculo();
                 CargarEmpleadosEnGrid();
@@ -196,31 +206,34 @@ namespace NOMINA_2025
             }
 
             ActualizarVisibilidadCE(motivo);
+
+            // Si se conservó activada la exenta global entre PTU y aguinaldo, aplicarla a las filas recién cargadas.
+            if (_formularioCargado && chkBoxCE.Checked)
+            {
+                AplicarExentaGlobal();
+            }
         }
 
         // ── Crédito/Exención especial (equivalente a Text3/"exento" de VB6) ─ Solo aplica para PTU y Aguinaldo, igual que en checar() (Case 5 / Case 6 del VB6).
         // Para cualquier otro motivo (Liquidación, Finiquito, Bono, etc.) el control permanece oculto, tal como en el original: esos conceptos pasan sin repartir (Case 4 en VB6 — "dato_sal = dato_ent" directo, sin exención).
         // La regla vive en ConstantesNomina.EsMotivoPtuOAguinaldo (CalculadoraNomina.cs) para que la UI y el motor de cálculo nunca se desincronicen sobre qué motivos aplican.
+
         private void ActualizarVisibilidadCE(string motivo)
         {
             TipoNominaCaptura tipo = PerfilColumnasNomina.Clasificar(motivo);
 
-            bool primaVacacionalEspecial = tipo == TipoNominaCaptura.Otra && PerfilColumnasNomina.Normalizar(motivo).Contains("VACAC");
-            bool aplicaGlobal = !rdiobtnEspecial.Checked || tipo == TipoNominaCaptura.PTU || tipo == TipoNominaCaptura.Aguinaldo || primaVacacionalEspecial;
+            // La exenta global solo existe para PTU y aguinaldo especial.
+            bool permiteGlobal = rdiobtnEspecial.Checked && (tipo == TipoNominaCaptura.PTU || tipo == TipoNominaCaptura.Aguinaldo);
 
-            chkBoxCE.Visible = aplicaGlobal;
+            chkBoxCE.Visible = permiteGlobal;
 
-            if (!aplicaGlobal)
+            if (!permiteGlobal && chkBoxCE.Checked)
             {
                 chkBoxCE.Checked = false;
-                txtCE.Visible = false;
-                lblCE.Visible = false;
             }
-            else
-            {
-                txtCE.Visible = chkBoxCE.Checked;
-                lblCE.Visible = chkBoxCE.Checked;
-            }
+
+            lblCE.Visible = permiteGlobal && chkBoxCE.Checked;
+            txtCE.Visible = permiteGlobal && chkBoxCE.Checked;
         }
 
         // ── Eventos de quincena ───────────────────────────────────────────
@@ -334,6 +347,14 @@ namespace NOMINA_2025
             if (_actualizandoExentas || !_formularioCargado)
                 return;
 
+            // No modificar las exentas de otros tipos de nómina al desactivar el checkbox.
+            TipoNominaCaptura tipoActual = PerfilColumnasNomina.Clasificar(cbMotivo.SelectedItem?.ToString() ?? "");
+            
+            if (!rdiobtnEspecial.Checked || (tipoActual != TipoNominaCaptura.PTU && tipoActual != TipoNominaCaptura.Aguinaldo))
+            {
+                return;
+            }
+
             decimal monto = 0m;
 
             if (chkBoxCE.Checked && !TryObtenerExentaGlobal(out monto))
@@ -436,6 +457,28 @@ namespace NOMINA_2025
 
             DateTime fechaPago = esPrimera ? new DateTime(anio, mes, 15) : new DateTime(anio, mes, DateTime.DaysInMonth(anio, mes));
 
+            if (rdiobtnEspecial.Checked && !_nominaAbiertaDesdeVB6 && PerfilColumnasNomina.EsSeparacion(PerfilColumnasNomina.Clasificar(ObtenerMotivoNominaEspecial())))
+            {
+                MessageBox.Show("La captura y el guardado JSON de esta separación pueden continuar normalmente.\n\nSu plantilla CFDI requiere completar los datos de separación e indemnización antes de exportarse.",
+                    "Plantilla CFDI de separación", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            if (rdiobtnEspecial.Checked && !_nominaAbiertaDesdeVB6)
+            {
+                string motivoActual = ObtenerMotivoNominaEspecial();
+                TipoNominaCaptura tipoActual = PerfilColumnasNomina.Clasificar(motivoActual);
+                bool otraPrimaVacacional = tipoActual == TipoNominaCaptura.Otra && PerfilColumnasNomina.Normalizar(motivoActual).Contains("VACAC");
+
+                if (tipoActual == TipoNominaCaptura.Otra && !otraPrimaVacacional)
+                {
+                    MessageBox.Show("Esta nómina especial tiene un motivo que todavía no cuenta con una clasificación CFDI definida.\n\nLa captura y el guardado JSON no se ven afectados.",
+                        "Concepto CFDI pendiente", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+
+                    return;
+                }
+            }
+
             // Aquí ya ejecutará CalculoRengVB6 para cada empleado.
             var datos = ConstruirDatosCFDI();
 
@@ -479,6 +522,10 @@ namespace NOMINA_2025
                     datosInicio.Consecutivo,
                     datosInicio.RegistroPatronal,
                     datosInicio.RiesgoImss);
+            }
+            catch (InvalidOperationException ex)
+            {
+                MessageBox.Show("No fue posible preparar la plantilla CFDI.\n\n" + ex.Message, "Conceptos CFDI inconsistentes", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             finally
             {
@@ -645,6 +692,18 @@ namespace NOMINA_2025
                 return;
             }
 
+            // Una exenta individual por concepto fue editada.
+            if (_brutoPorExentaSeparacion.ContainsKey(colName))
+            {
+                ActualizarTotalExentaSeparacion(filaActual);
+
+                // Usar el recálculo que ya existe.
+                // No se altera ninguna fórmula.
+                RecalcularFilaCompleta(e.RowIndex, "PercExenta");
+
+                return;
+            }
+
             if (colName == "PercExenta")
             {
                 // Si se dejó la celda vacía, quitar la excepción individual de este empleado.
@@ -781,7 +840,7 @@ namespace NOMINA_2025
 
             string colName = dgvMostrarPersonal.Columns[dgvMostrarPersonal.CurrentCell.ColumnIndex].Name;
 
-            if (colName == "DiasTrabajados" || ColumnasQueRecalculan.Contains(colName))
+            if (colName == "DiasTrabajados" || ColumnasQueRecalculan.Contains(colName) || _brutoPorExentaSeparacion.ContainsKey(colName))
             {
                 tb.KeyPress += SoloNumerosYPunto;
                 tb.TextChanged += ValidarDosDecimales;
@@ -885,6 +944,12 @@ namespace NOMINA_2025
 
                 byte[] raw = File.ReadAllBytes(rutaArchivo);
                 const int REC = 192;
+
+                if (raw.Length == 0 || raw.Length % REC != 0)
+                {
+                    throw new InvalidDataException("El archivo NOM está vacío o contiene registros incompletos.AplicarModoSoloLectura(); No es seguro interpretarlo.");
+                }
+
                 int totalReg = raw.Length / REC;
 
                 string dir = Path.GetDirectoryName(rutaArchivo) ?? "";
@@ -964,6 +1029,7 @@ namespace NOMINA_2025
                 AjustarColumnasParaTipoNomina(Path.GetFileNameWithoutExtension(rutaArchivo), separacionLegacy: esSeparacion && !separacionNueva);
                 AgregarFilaTotales();
                 AplicarModoSoloLectura();
+                _nominaAbiertaDesdeVB6 = true;
             }
             catch (Exception ex)
             {
@@ -976,90 +1042,195 @@ namespace NOMINA_2025
         {
             try
             {
-                var datos = NominaJsonService.Cargar(rutaArchivo);
+                var documento = NominaJsonService.CargarV3(rutaArchivo);
+
+                _nominaAbiertaDesdeVB6 = false;
+
+                if (!Enum.TryParse(documento.TipoEspecial, true, out TipoNominaCaptura tipo))
+                {
+                    throw new InvalidDataException("El tipo de nómina no es válido.");
+                }
+
+                bool esSeparacion = PerfilColumnasNomina.EsSeparacion(tipo);
+                string prefijo = esSeparacion ? (tipo == TipoNominaCaptura.Finiquito ? "FINIQUITO_" : "LIQUIDACION_") : "";
 
                 dgvMostrarPersonal.Rows.Clear();
                 dgvMostrarPersonal.SuspendLayout();
 
-                string nomArch = Path.GetFileNameWithoutExtension(rutaArchivo).ToUpper();
-
-                // Metadatos del sobre; los archivos anteriores no los traen y se deduce por nombre.
-                int formato = 1;
-                TipoNominaCaptura tipo = PerfilColumnasNomina.Clasificar(nomArch);
                 try
                 {
-                    var sobre = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(rutaArchivo, Encoding.UTF8));
-                    formato = sobre.Value<int?>("FormatoColumnas") ?? 1;
-                    if (Enum.TryParse(sobre.Value<string>("TipoCFDI"), out TipoNominaCaptura tEnv)) tipo = tEnv;
+                    foreach (var empleado in documento.Empleados)
+                    {
+                        decimal Concepto(string clave) => empleado.Conceptos.TryGetValue(clave, out decimal importe) ? importe : 0m;
+                        decimal Exenta(string clave) => empleado.Exenciones.TryGetValue(clave, out decimal importe) ? importe : 0m;
+                        decimal Deduccion(string clave) => empleado.Deducciones.TryGetValue(clave, out decimal importe) ? importe : 0m;
+
+                        decimal salario = Concepto(prefijo + "SALARIO");
+                        decimal normales = 0m;
+                        decimal dobles = 0m;
+                        decimal triples = 0m;
+                        decimal of = 0m;
+                        decimal pvacacional = 0m;
+                        decimal otras = 0m;
+
+                        if (esSeparacion)
+                        {
+                            normales = Concepto(
+                                prefijo + (tipo == TipoNominaCaptura.Finiquito ? "SUELDO_VACACIONES" : "COMPENSACIONES"));
+
+                            dobles = Concepto(prefijo + "AGUINALDO");
+                            triples = Concepto(prefijo + "PRIMA_ANTIGUEDAD");
+
+                            of = Concepto(prefijo + (tipo == TipoNominaCaptura.Finiquito ? "BONO" : "INDEMNIZACION"));
+
+                            pvacacional = Concepto(prefijo + "PRIMA_VACACIONAL");
+
+                            otras = Concepto(prefijo + "OTRAS");
+                        }
+                        else
+                        {
+                            switch (tipo)
+                            {
+                                case TipoNominaCaptura.PTU:
+                                    otras = Concepto("PTU");
+                                    break;
+
+                                case TipoNominaCaptura.Aguinaldo:
+                                    otras = Concepto("AGUINALDO");
+                                    break;
+
+                                case TipoNominaCaptura.Bono:
+                                    of = Concepto("BONO");
+                                    break;
+
+                                case TipoNominaCaptura.Otra:
+                                    if (PerfilColumnasNomina.Normalizar(documento.Motivo).Contains("VACAC"))
+                                    {
+                                        otras = Concepto("PRIMA_VACACIONAL");
+                                    }
+                                    else
+                                    {
+                                        otras = Concepto("OTRO_" + PerfilColumnasNomina.NombreArchivoMotivo(documento.Motivo));
+                                    }
+                                    break;
+
+                                default:
+                                    normales = Concepto("HORAS_NORMALES");
+                                    dobles = Concepto("HORAS_DOBLES");
+                                    triples = Concepto("HORAS_TRIPLES");
+                                    of = Concepto("OF");
+                                    pvacacional = Concepto("PRIMA_VACACIONAL");
+                                    otras = Concepto("OTRAS");
+                                    break;
+                            }
+                        }
+
+                        // Impedir que un concepto desconocido quede fuera de la vista silenciosamente.
+                        decimal ingresosInterpretados = salario + normales + dobles + triples + of + pvacacional + otras;
+
+                        if (Math.Abs(ingresosInterpretados - empleado.TotalIngresos) > 0.01m)
+                        {
+                            throw new InvalidDataException($"No se pudieron interpretar todos los " + $"conceptos del empleado {empleado.IdEmpleado}.");
+                        }
+
+                        int indice = dgvMostrarPersonal.Rows.Add();
+                        var fila = dgvMostrarPersonal.Rows[indice];
+
+                        void Poner(string columna, decimal importe)
+                        {
+                            fila.Cells[columna].Value = importe.ToString("N2");
+                        }
+
+                        fila.Cells["NumeroEmpleado"].Value = empleado.IdEmpleado;
+                        fila.Cells["NombreEmpleado"].Value = empleado.Nombre;
+                        fila.Cells["DiasTrabajados"].Value = empleado.DiasTrabajados;
+
+                        Poner("Salario", salario);
+                        Poner("hsNorm", normales);
+                        Poner("hsDobles", dobles);
+                        Poner("hsTriples", triples);
+                        Poner("OF", of);
+                        Poner("PVacac", pvacacional);
+                        Poner("Otras", otras);
+
+                        Poner("PercExenta", empleado.TotalExento);
+                        Poner("TotIngr", empleado.TotalIngresos);
+
+                        Poner("Ispt", Deduccion("ISR"));
+                        Poner("SubEmp", Deduccion("SUBSIDIO"));
+                        Poner("IMSS", Deduccion("IMSS"));
+                        Poner("Prestamos", Deduccion("PRESTAMOS"));
+                        Poner("FONACOT", Deduccion("FONACOT"));
+                        Poner("PensionAliment", Deduccion("PENSION_ALIMENTICIA"));
+                        Poner("INFONAVIT", Deduccion("INFONAVIT"));
+
+                        Poner("TotDeduc", empleado.TotalDeducciones);
+                        Poner("NETO", empleado.Neto);
+
+                        fila.Cells["BANAMEX"].Value = empleado.Banamex;
+
+                        if (esSeparacion)
+                        {
+                            void PonerExenta(string columna, string concepto)
+                            {
+                                if (!dgvMostrarPersonal.Columns.Contains(columna))
+                                    return;
+
+                                Poner(columna, Exenta(prefijo + concepto));
+                            }
+
+                            PonerExenta("ExAguinaldo", "AGUINALDO");
+                            PonerExenta("ExPrimaAntiguedad", "PRIMA_ANTIGUEDAD");
+                            PonerExenta("ExPrimaVacacional", "PRIMA_VACACIONAL");
+
+                            if (tipo == TipoNominaCaptura.Liquidacion)
+                            {
+                                PonerExenta("ExIndemnizacion", "INDEMNIZACION");
+                            }
+
+                            decimal totalExentaInterpretada = Exenta(prefijo + "AGUINALDO") + Exenta(prefijo + "PRIMA_ANTIGUEDAD") + Exenta(prefijo + "PRIMA_VACACIONAL") + 
+                                (tipo == TipoNominaCaptura.Liquidacion ? Exenta(prefijo + "INDEMNIZACION") : 0m);
+
+                            if (Math.Abs(totalExentaInterpretada - empleado.TotalExento) > 0.01m)
+                            {
+                                throw new InvalidDataException($"El desglose exento del empleado " + $"{empleado.IdEmpleado} no coincide.");
+                            }
+                        }
+                    }
                 }
-                catch { }
-
-                bool sep = PerfilColumnasNomina.EsSeparacion(tipo);
-                bool sepNueva = sep && formato >= 2;
-
-                foreach (var item in datos)
+                finally
                 {
-                    decimal gNor, gDbl, gTri, gOF, otrasDisplay;
-
-                    if (sepNueva)
-                    {
-                        gNor = tipo == TipoNominaCaptura.Finiquito ? item.SueldoVacaciones : item.Compensaciones;
-                        gDbl = item.Aguinaldo;
-                        gTri = item.PrimaAntiguedad;
-                        gOF = tipo == TipoNominaCaptura.Finiquito ? item.Bono : item.Indemnizacion;
-                        otrasDisplay = item.Otras;
-                    }
-                    else if (sep)   // C# anterior (formato 1)
-                    {
-                        gNor = item.Compensaciones;
-                        gDbl = item.PrimaAntiguedad;
-                        gTri = item.Indemnizacion;
-                        gOF = item.SueldoVacaciones;
-                        otrasDisplay = item.Otras;
-                    }
-                    else
-                    {
-                        gNor = item.hsNorm; gDbl = item.hsDobles; gTri = item.hsTriples; gOF = item.OF;
-                        otrasDisplay = tipo == TipoNominaCaptura.PTU ? item.PTU : tipo == TipoNominaCaptura.Aguinaldo ? item.Aguinaldo : item.Otras;
-                    }
-
-                    int rowIndex = dgvMostrarPersonal.Rows.Add();
-                    var row = dgvMostrarPersonal.Rows[rowIndex];
-
-                    row.Cells["NumeroEmpleado"].Value = item.idNomina;
-                    row.Cells["NombreEmpleado"].Value = item.Nombre;
-                    row.Cells["DiasTrabajados"].Value = item.DiasT;
-                    row.Cells["Salario"].Value = item.Sueldo.ToString("N2");
-                    row.Cells["hsNorm"].Value = gNor.ToString("F2");
-                    row.Cells["hsDobles"].Value = gDbl.ToString("F2");
-                    row.Cells["hsTriples"].Value = gTri.ToString("F2");
-                    row.Cells["OF"].Value = gOF.ToString("F2");
-                    row.Cells["PVacac"].Value = item.Pvacacional.ToString("F2");
-                    row.Cells["Otras"].Value = otrasDisplay.ToString("N2");
-                    row.Cells["PercExenta"].Value = item.PercExenta.ToString("F2");
-                    row.Cells["TotIngr"].Value = item.TotalIngr.ToString("N2");
-                    row.Cells["Ispt"].Value = item.ISTP.ToString("N2");
-                    row.Cells["SubEmp"].Value = item.SubPEmpl.ToString("N2");
-                    row.Cells["IMSS"].Value = item.IMSS.ToString("N2");
-                    row.Cells["Prestamos"].Value = item.Prestamos.ToString("F2");
-                    row.Cells["FONACOT"].Value = item.Fonacot.ToString("F2");
-                    row.Cells["PensionAliment"].Value = item.PensionAlimenticia.ToString("F2");
-                    row.Cells["INFONAVIT"].Value = item.Infonavit.ToString("F2");
-                    row.Cells["TotDeduc"].Value = item.TotalDeduc.ToString("N2");
-                    row.Cells["NETO"].Value = item.Neto.ToString("N2");
-                    row.Cells["BANAMEX"].Value = item.Banamex;
+                    dgvMostrarPersonal.ResumeLayout();
                 }
 
-                dgvMostrarPersonal.ResumeLayout();
+                string nombreArchivo = Path.GetFileNameWithoutExtension(rutaArchivo);
+                
+                ActualizarLblDatosPorNombre(nombreArchivo);
+                AjustarColumnasParaTipoNomina(nombreArchivo, separacionLegacy: false, tipoForzado: tipo);
 
-                ActualizarLblDatosPorNombre(Path.GetFileNameWithoutExtension(rutaArchivo));
-                AjustarColumnasParaTipoNomina(Path.GetFileNameWithoutExtension(rutaArchivo), separacionLegacy: sep && !sepNueva, tipoForzado: tipo);
+                // Mostrar el desglose en los archivos de separación que se están consultando.
+                foreach (string columna in new[]
+                {
+                    "ExAguinaldo",
+                    "ExPrimaAntiguedad",
+                    "ExPrimaVacacional",
+                    "ExIndemnizacion"
+                })
+                {
+                    if (!dgvMostrarPersonal.Columns.Contains(columna))
+                        continue;
+
+                    dgvMostrarPersonal.Columns[columna].Visible = esSeparacion && (columna != "ExIndemnizacion" || tipo == TipoNominaCaptura.Liquidacion);
+                }
+
                 AgregarFilaTotales();
                 AplicarModoSoloLectura();
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Error al abrir JSON:\n{ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                dgvMostrarPersonal.Rows.Clear();
+
+                MessageBox.Show("No fue posible abrir la nómina JSON.\n\n" + ex.Message, "Error de lectura", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
@@ -1137,6 +1308,103 @@ namespace NOMINA_2025
         }
 
         // ── Guardado de nómina ────────────────────────────────────────────
+        private NominaEmpleadoV3 CrearEmpleadoNominaV3(DataGridViewRow fila, TipoNominaCaptura tipo, string motivo)
+        {
+            if (!int.TryParse(fila.Cells["NumeroEmpleado"].Value?.ToString(), out int id) || id <= 0)
+            {
+                throw new InvalidOperationException("El empleado tiene un ID inválido.");
+            }
+
+            if (string.IsNullOrWhiteSpace(fila.Cells["NombreEmpleado"].Value?.ToString()))
+            {
+                throw new InvalidOperationException("El empleado no tiene un nombre completo válido.");
+            }
+
+            if (PerfilColumnasNomina.EsSeparacion(tipo) && !ValidarDesgloseExentaSeparacion(fila, tipo, out string errorExenta))
+            {
+                throw new InvalidOperationException(errorExenta);
+            }
+
+            // Recuperar conceptos y exenciones de las columnas que el usuario ya capturó.
+            var conceptos = PerfilColumnasNomina.ObtenerConceptosParaJson(tipo, motivo, columna => GetDecimal(fila, columna));
+
+            var exenciones = PerfilColumnasNomina.ObtenerExencionesParaJson(tipo, motivo, columna => GetDecimal(fila, columna), conceptos);
+
+            decimal ingresos = GetDecimal(fila, "TotIngr");
+            decimal exento = GetDecimal(fila, "PercExenta");
+            decimal deduccionesTotal = GetDecimal(fila, "TotDeduc");
+            decimal neto = GetDecimal(fila, "NETO");
+
+            // Estas son comprobaciones de importes,
+            // NO cálculos nuevos de nómina.
+            if (Math.Abs(conceptos.Values.Sum() - ingresos) > 0.01m)
+                throw new InvalidOperationException("Los conceptos no coinciden con Total de Ingresos.");
+
+            if (Math.Abs(exenciones.Values.Sum() - exento) > 0.01m)
+                throw new InvalidOperationException("Las exenciones no coinciden con Percepción Exenta.");
+
+            // Conservar las deducciones exactamente como aparecen en la captura, incluido el signo del subsidio.
+            var deducciones = new Dictionary<string, decimal>( StringComparer.OrdinalIgnoreCase);
+
+            void AgregarDeduccion(string concepto, string columna)
+            {
+                decimal importe = GetDecimal(fila, columna);
+
+                if (importe != 0m)
+                    deducciones.Add(concepto, importe);
+            }
+
+            AgregarDeduccion("ISR", "Ispt");
+            AgregarDeduccion("SUBSIDIO", "SubEmp");
+            AgregarDeduccion("IMSS", "IMSS");
+            AgregarDeduccion("PRESTAMOS", "Prestamos");
+            AgregarDeduccion("FONACOT", "FONACOT");
+            AgregarDeduccion("PENSION_ALIMENTICIA", "PensionAliment");
+            AgregarDeduccion("INFONAVIT", "INFONAVIT");
+
+            if (Math.Abs(deducciones.Values.Sum() - deduccionesTotal) > 0.01m)
+            {
+                throw new InvalidOperationException("Las deducciones capturadas no coinciden con Total de Deducciones.");
+            }
+
+            if (Math.Abs(
+                ingresos - deduccionesTotal - neto) > 0.01m)
+            {
+                throw new InvalidOperationException("El Neto no coincide con los totales capturados.");
+            }
+
+            var registro = new NominaEmpleadoV3
+            {
+                IdEmpleado = id,
+
+                Nombre = fila.Cells["NombreEmpleado"].Value?.ToString()?.Trim() ?? "",
+
+                DiasTrabajados = GetInt(fila, "DiasTrabajados"),
+
+                Conceptos = conceptos,
+                Exenciones = exenciones,
+                Deducciones = deducciones,
+
+                TotalIngresos = ingresos,
+                TotalExento = exento,
+
+                // Dato contable inicial, no un nuevo ISR.
+                IngresoGravableInicial = ingresos - exento,
+
+                TotalDeducciones = deduccionesTotal,
+                Neto = neto,
+
+                Banamex = fila.Cells["BANAMEX"].Value?.ToString() ?? ""
+            };
+
+            // Dato fiscal complementario ya producido por el cálculo existente. No recalcularlo.
+            if (_subsidioCausadoPorEmpleado.TryGetValue(id, out decimal subsidioCausado) && subsidioCausado != 0m)
+            {
+                registro.DatosFiscales["SUBSIDIO_CAUSADO"] = subsidioCausado;
+            }
+
+            return registro;
+        }
 
         private void GuardarNomina()
         {
@@ -1221,34 +1489,10 @@ namespace NOMINA_2025
 
             if (File.Exists(rutaFinal))
             {
-                var opcion = MessageBox.Show($"El archivo ya existe en:\n{rutaFinal}\n\n¿Qué deseas hacer?", "Archivo Existente", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning,
-                    MessageBoxDefaultButton.Button3);
+                MessageBox.Show("Ya existe una nómina con ese nombre:\n\n" + rutaFinal + "\n\nPara evitar sustituir accidentalmente un archivo de nómina, no se realizará el guardado.\n\n" +
+                    "La sustitución controlada de una nómina se implementará mediante su propio procedimiento.", "Nómina existente", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 
-                if (opcion == DialogResult.Cancel) return;
-
-                if (opcion == DialogResult.No)
-                {
-                    using var sfd = new SaveFileDialog
-                    {
-                        Title = "Guardar Nómina en Nueva Ubicación",
-                        Filter = "Archivos JSON (*.json)|*.json",
-                        FileName = fileName,
-                        InitialDirectory = RutaTrabajo,
-                        OverwritePrompt = true,
-                        AddExtension = true,
-                        DefaultExt = "json"
-                    };
-
-                    if (sfd.ShowDialog() != DialogResult.OK)
-                    {
-                        MessageBox.Show("Guardado cancelado.", "Información", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                        return;
-                    }
-                    rutaFinal = sfd.FileName;
-                }
-
-                if (File.Exists(rutaFinal))
-                    File.SetAttributes(rutaFinal, FileAttributes.Normal);
+                return;
             }
 
             if (_empleadosActivos == null || !_empleadosActivos.Any())
@@ -1258,107 +1502,137 @@ namespace NOMINA_2025
             }
 
             // ── Construir lista JSON ──────────────────────────────────────
-            var listaJson = new List<NominaJSON>();
-            var colsEspecial = new[] { "DiasTrabajados","Salario","hsNorm","hsDobles","hsTriples", "OF","PVacac","Otras","PercExenta","Ispt","SubEmp","IMSS", "Prestamos","FONACOT",
-                "PensionAliment","INFONAVIT" };
+            string motivoDocumento = rdiobtnEspecial.Checked ? (motivoRegistro ?? cbMotivo.SelectedItem?.ToString() ?? "") : "";
+
+            TipoNominaCaptura tipoDocumento = rdiobtnEspecial.Checked ? PerfilColumnasNomina.Clasificar(motivoDocumento) : TipoNominaCaptura.Ordinaria;
+            var documento = new NominaDocumentoV3
+            {
+                TipoNomina = tipoNomina,
+                TipoEspecial = tipoDocumento.ToString(),
+                Motivo = motivoDocumento,
+                Anio = anio,
+                Mes = mesParaArchivo,
+                Quincena = rdiobtnPrimera.Checked ? "Primera" : "Segunda"
+            };            
 
             foreach (DataGridViewRow row in dgvMostrarPersonal.Rows)
             {
                 if (row.IsNewRow || row.Tag?.ToString() == "Totales") continue;
 
-                if (rdiobtnEspecial.Checked)
+                if (rdiobtnEspecial.Checked && !TieneMovimientoNominaEspecial(row))
                 {
-                    bool tieneAlgo = colsEspecial.Any(col =>
-                    {
-                        var v = row.Cells[col].Value?.ToString() ?? "";
-                        return decimal.TryParse(v.Replace(",", "").Replace("$", ""), out decimal d) && d != 0m;
-                    });
-                    if (!tieneAlgo) continue;
+                    continue;
                 }
 
-                string motivo = cbMotivo.SelectedItem?.ToString() ?? "";
-                var tipoCap = PerfilColumnasNomina.Clasificar(motivo);
-                bool esPTU = tipoCap == TipoNominaCaptura.PTU;
-                bool esAguinaldo = tipoCap == TipoNominaCaptura.Aguinaldo;
-                bool esBono = tipoCap == TipoNominaCaptura.Bono;
-                bool esFiniquito = tipoCap == TipoNominaCaptura.Finiquito;
-                bool esLiquidacion = tipoCap == TipoNominaCaptura.Liquidacion;
-                bool esSep = esFiniquito || esLiquidacion;
-
-                listaJson.Add(new NominaJSON
+                try
                 {
-                    idNomina = row.Cells["NumeroEmpleado"].Value?.ToString().TrimStart('0') ?? "",
-                    Nombre = row.Cells["NombreEmpleado"].Value?.ToString() ?? "",
-                    DiasT = GetInt(row, "DiasTrabajados"),
-                    Sueldo = GetDecimal(row, "Salario"),
-                    hsNorm = esSep ? 0m : GetDecimal(row, "hsNorm"),
-                    hsDobles = esSep ? 0m : GetDecimal(row, "hsDobles"),
-                    hsTriples = esSep ? 0m : GetDecimal(row, "hsTriples"),
-                    OF = esSep ? 0m : GetDecimal(row, "OF"),
-                    Pvacacional = GetDecimal(row, "PVacac"),
-                    Otras = GetDecimal(row, "Otras"),
-                    PTU = esPTU ? GetDecimal(row, "Otras") : 0m,
-                    Aguinaldo = esAguinaldo ? GetDecimal(row, "Otras") : esSep ? GetDecimal(row, "hsDobles") : 0m,
-                    Bono = (esBono || esFiniquito) ? GetDecimal(row, "OF") : 0m,
-                    Compensaciones = esLiquidacion ? GetDecimal(row, "hsNorm") : 0m,
-                    PrimaAntiguedad = esSep ? GetDecimal(row, "hsTriples") : 0m,
-                    Indemnizacion = esLiquidacion ? GetDecimal(row, "OF") : 0m,
-                    SueldoVacaciones = esFiniquito ? GetDecimal(row, "hsNorm") : 0m,
-                    PercExenta = GetDecimal(row, "PercExenta"),
-                    TotalIngr = GetDecimal(row, "TotIngr"),
-                    ISTP = GetDecimal(row, "Ispt"),
-                    SubPEmpl = GetDecimal(row, "SubEmp"),
-                    IMSS = GetDecimal(row, "IMSS"),
-                    Prestamos = GetDecimal(row, "Prestamos"),
-                    Fonacot = GetDecimal(row, "FONACOT"),
-                    PensionAlimenticia = GetDecimal(row, "PensionAliment"),
-                    Infonavit = GetDecimal(row, "INFONAVIT"),
-                    TotalDeduc = GetDecimal(row, "TotDeduc"),
-                    Neto = GetDecimal(row, "NETO"),
-                    Banamex = row.Cells["BANAMEX"].Value?.ToString() ?? "",
-                });
+                    NominaEmpleadoV3 registro = CrearEmpleadoNominaV3(row, tipoDocumento, motivoDocumento);
+                    documento.Empleados.Add(registro);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show($"Empleado: {row.Cells["NumeroEmpleado"].Value}\n\n" + ex.Message, "No se puede guardar la nómina", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
             }
 
-            // ── Cifrar y guardar ──────────────────────────────────────────
-            string jsonPlano = JsonConvert.SerializeObject(listaJson, Formatting.None);
-            byte[] cipher = CryptoService.Encrypt(jsonPlano, out byte[] iv);
-
-            byte[] ivPlusCipher = new byte[iv.Length + cipher.Length];
-            iv.CopyTo(ivPlusCipher, 0);
-            cipher.CopyTo(ivPlusCipher, iv.Length);
-
-            byte[] hmacBytes = CryptoService.ComputeHmac(ivPlusCipher);
-
-            var paquete = new
-            {
-                TipoNomina = tipoNomina,
-                Data = Convert.ToBase64String(ivPlusCipher),
-                Hmac = Convert.ToBase64String(hmacBytes),
-                FechaGeneracion = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
-                UsuarioModificacion = Environment.UserName,
-                Quincena = rdiobtnPrimera.Checked ? "Primera" : "Segunda",
-                FormatoColumnas = 2,
-                TipoCFDI = PerfilColumnasNomina.Clasificar(rdiobtnEspecial.Checked ? (cbMotivo.SelectedItem?.ToString() ?? "") : "").ToString(),
-                Motivo = motivoRegistro ?? "",
-                Mes = mesParaArchivo,
-                Anio = anio
-            };
-
+            // ── Cifrar y guardar ──────────────────────────────────────────      
             try
             {
-                File.WriteAllText(rutaFinal, JsonConvert.SerializeObject(paquete, Formatting.Indented), Encoding.UTF8);
-                File.SetAttributes(rutaFinal, FileAttributes.ReadOnly);
-                BackupService.RespaldarNomina(rutaFinal, nombreCarpetaEmpresa, anio);
+                // Guardar el documento con cifrado autenticado.
+                // Los cálculos de nómina ya están terminados.
+                // =============================================
+                // IDENTIFICACIÓN Y BITÁCORA DE ORIGEN
+                // =============================================
 
-                // ── Bitácora ─────────────────────────────────────────
-                decimal totalPagado = listaJson.Sum(x => x.Neto);
-                BackupService.RegistrarNomina(tipoNomina, fileName, totalPagado, nombreCarpetaEmpresa, anio, motivoRegistro);
+                // Conservar el nombre real que recibió el archivo.
+                documento.NombreArchivo = Path.GetFileName(rutaFinal);
 
-                RegistrarPagosEspecialesSiAplica(nombreCarpetaEmpresa, anio);
+                // Registrar fecha y hora UTC del guardado.
+                documento.FechaCreacionUtc = DateTimeOffset.UtcNow;
 
-                MessageBox.Show($"Se guardó la nómina '{fileName}'.", "Nómina Guardada", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                // Datos de procedencia.
+                documento.UsuarioOrigen = Environment.UserName;
+                documento.EquipoOrigen = Environment.MachineName;
+
+                // =============================================
+                // GUARDADO PRINCIPAL
+                // =============================================
+
+                // Si falla, lo atenderá el catch exterior.
+                NominaJsonService.GuardarV3(rutaFinal, documento);
+
+                // A partir de aquí, el archivo ya fue guardado.
+                var advertencias = new List<string>();
+
+                // =============================================
+                // PROTEGER ARCHIVO
+                // =============================================
+
+                try
+                {
+                    File.SetAttributes(rutaFinal, FileAttributes.ReadOnly);
+                }
+                catch (Exception ex)
+                {
+                    advertencias.Add("No se pudo establecer solo lectura: " + ex.Message);
+                }
+
+                // =============================================
+                // RESPALDO
+                // =============================================
+
+                try
+                {
+                    BackupService.RespaldarNomina(rutaFinal, nombreCarpetaEmpresa, anio);
+                }
+                catch (Exception ex)
+                {
+                    advertencias.Add("No se pudo generar el respaldo: " + ex.Message);
+                }
+
+                // =============================================
+                // BITÁCORA
+                // =============================================
+
+                try
+                {
+                    decimal totalPagado = documento.Empleados.Sum(x => x.Neto);
+                    BackupService.RegistrarNomina(tipoNomina, fileName, totalPagado, nombreCarpetaEmpresa, anio, motivoRegistro);
+                }
+                catch (Exception ex)
+                {
+                    advertencias.Add("No se pudo registrar la bitácora: " + ex.Message);
+                }
+
+                // =============================================
+                // REGISTRO DE PAGOS ESPECIALES
+                // =============================================
+
+                try
+                {
+                    RegistrarPagosEspecialesSiAplica(nombreCarpetaEmpresa, anio);
+                }
+                catch (Exception ex)
+                {
+                    advertencias.Add("No se pudo registrar información complementaria: " + ex.Message);
+                }
+
+                // =============================================
+                // ESTADO FINAL
+                // =============================================
 
                 DeshabilitarControlesPostGuardado();
+
+                if (advertencias.Count == 0)
+                {
+                    MessageBox.Show($"Se guardó la nómina '{fileName}'.", "Nómina guardada", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                else
+                {
+                    MessageBox.Show($"La nómina '{fileName}' se guardó correctamente.\n\n" + "Sin embargo, ocurrieron incidencias posteriores:\n\n" + string.Join("\n", advertencias),
+                        "Nómina guardada con advertencias", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
             }
             catch (Exception ex)
             {
@@ -1432,7 +1706,9 @@ namespace NOMINA_2025
                 if (empleado == null) return;
 
                 int diasTrabajados = ObtenerEntero(row, "DiasTrabajados");
-                decimal otrasCalculadas = Math.Round(empleado.Otras * diasTrabajados, 0, MidpointRounding.AwayFromZero);
+
+                // En las nóminas especiales, Otras puede representar PTU, Aguinaldo o Prima Vacacional. Debemos conservar el bruto capturado.
+                decimal otrasCalculadas = rdiobtnEspecial.Checked ? GetDecimal(row, "Otras") : Math.Round(empleado.Otras * diasTrabajados, 0, MidpointRounding.AwayFromZero);
 
                 var datosCapturados = new DatosCapturados
                 {
@@ -1464,7 +1740,13 @@ namespace NOMINA_2025
 
                 row.Cells["Salario"].Value = resultado.SalarioPeriodo.ToString("N2");
                 row.Cells["TotIngr"].Value = resultado.TotalIngresos.ToString("N2");
-                row.Cells["Otras"].Value = otrasCalculadas.ToString("N0");
+                
+                // No sobrescribir conceptos especiales.
+                if (!rdiobtnEspecial.Checked)
+                {
+                    row.Cells["Otras"].Value = otrasCalculadas.ToString("N0");
+                }
+
                 row.Cells["Ispt"].Value = resultado.ISR.ToString("N2");
                 row.Cells["SubEmp"].Value = resultado.Subsidio.ToString("N2");
                 row.Cells["IMSS"].Value = resultado.IMSS.ToString("N2");
@@ -1506,9 +1788,14 @@ namespace NOMINA_2025
                 int diasTrabajados = ObtenerEntero(row, "DiasTrabajados");
                 decimal otrasCalculadas;
 
-                if (columnaOrigen == "Otras")
+                if (rdiobtnEspecial.Checked)
                 {
-                    // Override indexado por idEmpleado — seguro al reordenar grid
+                    // Una nómina especial utiliza el importe bruto que está capturado en su columna. 
+                    // Nunca volver a calcular Otras desde la tarifa diaria del empleado.
+                    otrasCalculadas = GetDecimal(row, "Otras");
+                }
+                else if (columnaOrigen == "Otras")
+                {
                     _otrasManualOverride.Add(idEmpleado);
                     otrasCalculadas = GetDecimal(row, "Otras");
                 }
@@ -1516,16 +1803,17 @@ namespace NOMINA_2025
                 {
                     decimal otrasActuales = GetDecimal(row, "Otras");
                     decimal otrasSegunTarifa = empleado.Otras * diasTrabajados;
-
                     _recalculandoFila = false;
-                    var respuesta = MessageBox.Show($"'Otras' tiene un valor manual (${otrasActuales:N2}).\n\n" + $"¿Recalcular proporcionalmente?\n" + $"   Sí  →  ${otrasSegunTarifa:N2}\n" +
-                        $"   No  →  Se mantiene ${otrasActuales:N2}", "Recalcular 'Otras'", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+
+                    DialogResult respuesta = MessageBox.Show($"'Otras' tiene un valor manual (${otrasActuales:N2}).\n\n¿Recalcular proporcionalmente?\n" + 
+                        $"Sí = ${otrasSegunTarifa:N2}\n" + $"No = conservar ${otrasActuales:N2}", "Recalcular Otras", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+
                     _recalculandoFila = true;
 
                     if (respuesta == DialogResult.Yes)
                     {
                         _otrasManualOverride.Remove(idEmpleado);
-                        otrasCalculadas = Math.Round(empleado.Otras * diasTrabajados, 0, MidpointRounding.AwayFromZero);
+                        otrasCalculadas = Math.Round(otrasSegunTarifa, 0, MidpointRounding.AwayFromZero);
                         row.Cells["Otras"].Value = otrasCalculadas.ToString("N0");
                     }
                     else
@@ -1694,14 +1982,15 @@ namespace NOMINA_2025
         // ── Carga de empleados en grid ────────────────────────────────────
         private void CargarEmpleadosEnGrid()
         {
+            _nominaAbiertaDesdeVB6 = false;
+
             // Una nueva captura comienza sin excepciones individuales de la captura anterior.
             _exentaManualPorEmpleado.Clear();
             dgvMostrarPersonal.Rows.Clear();
 
             bool esEspecial = rdiobtnEspecial.Checked;
 
-            var fuente = esEspecial ? _todosEmpleadosRUEP?.Where(emp => string.IsNullOrWhiteSpace(emp.FechaBaja) || ObtenerAnioFecha(emp.FechaBaja) >= _datosEmpresa.ano_fiscal)
-                .ToList() : _empleadosActivos;
+            var fuente = esEspecial ? _todosEmpleadosRUEP?.Where(emp => EsVigenteEnPeriodo(ObtenerFechaBajaVigente(emp), _datosEmpresa.ano_fiscal)).ToList() : _empleadosActivos;
 
             if (fuente == null || !fuente.Any()) return;
 
@@ -1728,14 +2017,14 @@ namespace NOMINA_2025
                 }
                 else
                 {
-                    if (!DateTime.TryParseExact(emp.FechaAlta, "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime fechaAlta))
+                    if (!DateTime.TryParseExact(ObtenerFechaAltaVigente(emp), "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime fechaAlta))
                         continue;
 
                     if (fechaAlta > finQ)
                         continue;
 
-                    if (!string.IsNullOrWhiteSpace(emp.FechaBaja) && DateTime.TryParseExact(emp.FechaBaja, "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None,
-                        out DateTime fechaBaja) && fechaBaja < inicioQ)
+                    if (!string.IsNullOrWhiteSpace(ObtenerFechaBajaVigente(emp)) && DateTime.TryParseExact(ObtenerFechaBajaVigente(emp), "dd/MM/yyyy", CultureInfo.InvariantCulture, 
+                        DateTimeStyles.None, out DateTime fechaBaja) && fechaBaja < inicioQ)
                         continue;
 
                     DateTime inicioReal = fechaAlta > inicioQ ? fechaAlta : inicioQ;
@@ -1748,7 +2037,7 @@ namespace NOMINA_2025
                 row.Cells["NumeroEmpleado"].Value = emp.Id;
                 row.Cells["Obra"].Value = NormalizarTextoObra(ObtenerValorPropiedadObra(emp));
                 row.Cells["NombreEmpleado"].Value = $"{emp.ApellidoP} {emp.ApellidoM} {emp.Nombre}";
-                row.Cells["FechaAl"].Value = emp.FechaAlta;
+                row.Cells["FechaAl"].Value = ObtenerFechaAltaVigente(emp);
                 row.Cells["DiasTrabajados"].Value = diasTrabajados;
                 row.Cells["Salario"].Value = (emp.SalarioDiario * diasTrabajados).ToString("N2");
                 row.Cells["hsNorm"].Value = "0.00";
@@ -1789,7 +2078,7 @@ namespace NOMINA_2025
                     .ThenBy(emp => emp.ApellidoM).ThenBy(emp => emp.Nombre).ToList();
 
                 _empleadosActivos = _personalService.ObtenerTodos().Where(emp => !string.IsNullOrWhiteSpace(emp.Nombre) && !string.IsNullOrWhiteSpace(emp.ApellidoP) &&
-                EsVigenteEnPeriodo(emp.FechaBaja, AnioEmpresa)).OrderBy(emp => emp.ApellidoP).ThenBy(emp => emp.ApellidoM).ThenBy(emp => emp.Nombre).ToList();
+                EsVigenteEnPeriodo(ObtenerFechaBajaVigente(emp), AnioEmpresa)).OrderBy(emp => emp.ApellidoP).ThenBy(emp => emp.ApellidoM).ThenBy(emp => emp.Nombre).ToList();
 
                 InicializarServicioCalculo();
                 CargarEmpleadosEnGrid();
@@ -1809,6 +2098,11 @@ namespace NOMINA_2025
             bool esEspecial = rdiobtnEspecial.Checked;
             string motivoEspecial = esEspecial ? ObtenerMotivoNominaEspecial() : "";
 
+            TipoNominaCaptura tipoCFDI = esEspecial ? PerfilColumnasNomina.Clasificar(motivoEspecial) : TipoNominaCaptura.Ordinaria;
+
+            bool esFiniquitoCFDI = tipoCFDI == TipoNominaCaptura.Finiquito;
+            bool esLiquidacionCFDI = tipoCFDI == TipoNominaCaptura.Liquidacion;
+            bool esSeparacionCFDI = esFiniquitoCFDI || esLiquidacionCFDI;
             bool esAguinaldo = esEspecial && !string.IsNullOrWhiteSpace(motivoEspecial) && motivoEspecial.StartsWith("AGUIN", StringComparison.OrdinalIgnoreCase);
             bool esPTU = esEspecial && !string.IsNullOrWhiteSpace(motivoEspecial) && motivoEspecial.StartsWith("PTU", StringComparison.OrdinalIgnoreCase);
 
@@ -1909,6 +2203,18 @@ namespace NOMINA_2025
 
                 var dto = new DatosCFDIEmpleado
                 {
+                    // Identidad de la nómina especial de C#.
+                    EsEspecialCSharp = esEspecial && !_nominaAbiertaDesdeVB6,
+                    TipoEspecialCSharp = tipoCFDI.ToString(),
+                    MotivoEspecialCSharp = motivoEspecial,
+                    // Exentas originales, sin sumar ni recalcular.
+                    ExentaAguinaldo = esSeparacionCFDI ? GetDecimalSeguro(row, "ExAguinaldo") : esAguinaldo ? exentoOriginal : 0m,
+                    ExentaPTU = esPTU ? exentoOriginal : 0m,
+                    ExentaPrimaVacacional = esSeparacionCFDI ? GetDecimalSeguro(row, "ExPrimaVacacional") : (tipoCFDI == TipoNominaCaptura.Otra &&
+                    PerfilColumnasNomina.Normalizar(motivoEspecial).Contains("VACAC")) ? exentoOriginal : 0m,
+                    ExentaPrimaAntiguedad = esSeparacionCFDI ? GetDecimalSeguro(row, "ExPrimaAntiguedad") : 0m,
+                    ExentaIndemnizacion = esLiquidacionCFDI ? GetDecimalSeguro(row, "ExIndemnizacion") : 0m,
+
                     NumeroEmpleado = idEmp,
                     Nombre = $"{emp.Nombre} {emp.ApellidoP} {emp.ApellidoM}".Trim(),
 
@@ -1922,10 +2228,14 @@ namespace NOMINA_2025
                     PrimaVacacional = primaVacacionalOriginal,// pva8
                     Otras = otrasParaReng,                     // otr9
 
-                    Compensaciones = GetDecimal(row, "hsNorm"),
-                    PrimaAntiguedad = GetDecimal(row, "hsDobles"),
-                    Indemnizacion = GetDecimal(row, "hsTriples"),
-                    SueldoVacaciones = GetDecimal(row, "OF"),
+                    // Relación con los encabezados actuales de C#.
+                    Compensaciones = esLiquidacionCFDI ? GetDecimal(row, "hsNorm") : 0m,
+                    PrimaAntiguedad = esSeparacionCFDI ? GetDecimal(row, "hsTriples") : 0m,
+                    Indemnizacion = esLiquidacionCFDI ? GetDecimal(row, "OF") : 0m,
+                    SueldoVacaciones = esFiniquitoCFDI ? GetDecimal(row, "hsNorm") : 0m,
+                    AguinaldoFiniquito = esSeparacionCFDI ? GetDecimal(row, "hsDobles") : 0m,
+                    PrimaVacacionalFiniquito = esSeparacionCFDI ? GetDecimal(row, "PVacac") : 0m,
+                    Bono = esFiniquitoCFDI || tipoCFDI == TipoNominaCaptura.Bono ? GetDecimal(row, "OF") : 0m,
 
                     // Valor original de columna 10
                     PercExenta = exentoOriginal,
@@ -2012,8 +2322,7 @@ namespace NOMINA_2025
                     Delegacion = emp.Municipio ?? "",
                     CodigoPostal = emp.CP ?? "",
 
-                    Correo = emp.CorreoEmpresaPredeterminado ? emp.EmailEmpresa ?? "" : emp.Email ?? ""
-
+                    Correo = emp.CorreoEmpresaPredeterminado ? emp.EmailEmpresa ?? "" : emp.Email ?? ""                    
                 };
 
                 // -------------------------------------------------------------
@@ -2024,7 +2333,58 @@ namespace NOMINA_2025
                 //
                 // Primero recalculamos el DTO como lo hacía reng().
                 // -------------------------------------------------------------
-                CalculoRengVB6.Calcular(dto, esEspecial, _datosEmpresa?.salario_minimo ?? SalarioMinimo);
+                if (dto.EsEspecialCSharp)
+                {
+                    // Nómina especial nueva: usar los importes ya determinados en el grid.
+                    // NO ejecutar reng() de VB6, porque su lógica histórica puede volver a sumar la exenta.
+
+                    decimal ingresosOriginales = GetDecimal(row, "TotIngr");
+                    decimal deduccionesOriginales = GetDecimal(row, "TotDeduc");
+                    decimal netoOriginal = GetDecimal(row, "NETO");
+
+                    if (exentoOriginal < 0m || exentoOriginal > ingresosOriginales)
+                    {
+                        throw new InvalidOperationException($"Percepción exenta inválida del " + $"empleado {idEmp}.");
+                    }
+
+                    dto.TotalIngresos = ingresosOriginales;
+                    dto.TotalDeducciones = deduccionesOriginales;
+                    dto.Neto = netoOriginal;
+
+                    dto.Exento = exentoOriginal;
+                    dto.Gravado = ingresosOriginales - exentoOriginal;
+
+                    // Conservamos los conceptos originales,
+                    // pero identificamos sus partes gravadas.
+                    if (esAguinaldo)
+                    {
+                        dto.Aguinaldo = otrasOriginal;
+                        dto.AguinaldoGravado = otrasOriginal - dto.ExentaAguinaldo;
+                        dto.AguinaldoExento = dto.ExentaAguinaldo;
+                    }
+
+                    if (esPTU)
+                    {
+                        dto.PTU1 = otrasOriginal;
+                        dto.PTU2 = dto.ExentaPTU;
+                        dto.PTUGravado = otrasOriginal - dto.ExentaPTU;
+                        dto.PTUExento = dto.ExentaPTU;
+                    }
+
+                    // Deducciones informativas para la plantilla.
+                    // No alteran TotalDeducciones.
+                    dto.OtrasDeducciones = deduccionesOriginales - isrOriginal;
+                }
+                else
+                {
+                    // Mantener intacta la ruta que ya utilizaba
+                    // el proyecto para nómina ordinaria e histórica.
+                    CalculoRengVB6.Calcular(
+                        dto,
+                        esEspecial,
+                        _datosEmpresa?.salario_minimo ?? SalarioMinimo);
+                }
+
                 lista.Add(dto);
             }
 
@@ -2115,8 +2475,8 @@ namespace NOMINA_2025
                 }
             }
 
-            var columnasNumericas = new[] { "Salario","hsNorm","hsDobles","hsTriples","OF","PVacac", "Otras","PercExenta","TotIngr","Ispt","SubEmp","IMSS", "Prestamos","FONACOT",
-                "PensionAliment","INFONAVIT", "TotDeduc","NETO" };
+            var columnasNumericas = new[] { "Salario", "hsNorm", "hsDobles", "hsTriples", "OF", "PVacac", "Otras", "ExAguinaldo", "ExPrimaAntiguedad", "ExIndemnizacion", "ExPrimaVacacional",
+                "PercExenta", "TotIngr", "Ispt", "SubEmp", "IMSS", "Prestamos", "FONACOT", "PensionAliment", "INFONAVIT", "TotDeduc", "NETO" };
 
             var sumas = columnasNumericas.ToDictionary(c => c, c => 0m);
             int totalEmpleados = 0;
@@ -2265,6 +2625,29 @@ namespace NOMINA_2025
                 _columnasBloqueadasPorTipo.Add(col);
             }
 
+            // Mostrar desglose exento únicamente en finiquitos y liquidaciones nuevos de C#.
+            bool esSeparacionNueva = rdiobtnEspecial.Checked && PerfilColumnasNomina.EsSeparacion(tipo);
+
+            foreach (string nombre in _brutoPorExentaSeparacion.Keys)
+            {
+                if (!dgvMostrarPersonal.Columns.Contains(nombre))
+                    continue;
+
+                bool visible = esSeparacionNueva;
+
+                // En finiquito, OF representa Bono, no Indemnización.
+                if (nombre == "ExIndemnizacion" && tipo != TipoNominaCaptura.Liquidacion)
+                {
+                    visible = false;
+                }
+
+                dgvMostrarPersonal.Columns[nombre].Visible = visible;
+            }
+
+            // PercExenta será resumen en separaciones.
+            // En los demás tipos conserva su edición habitual.
+            dgvMostrarPersonal.Columns["PercExenta"].ReadOnly = esSeparacionNueva || ModoSoloLectura;
+
             SincronizarMenuColumnas();
         }
 
@@ -2321,7 +2704,14 @@ namespace NOMINA_2025
             for (int i = 0; i < total; i++)
             {
                 var buf = br.ReadBytes(lenPer);
-                if (buf.All(b => b == 0)) continue;
+
+                // Conservar la posición histórica aunque el registro del empleado esté vacío.
+                if (buf.All(b => b == 0))
+                {
+                    list.Add($"Empleado {i + 1}");
+                    continue;
+                }
+
                 string n = Encoding.Default.GetString(buf, 0, 20).Trim();
                 string a1 = Encoding.Default.GetString(buf, 20, 20).Trim();
                 string a2 = Encoding.Default.GetString(buf, 40, 20).Trim();
@@ -2374,6 +2764,27 @@ namespace NOMINA_2025
         {
             if (string.IsNullOrWhiteSpace(fechaBaja)) return true;
             return DateTime.TryParseExact(fechaBaja, "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime baja) && baja.Year >= anioFiscal;
+        }
+
+        private static string ObtenerFechaAltaVigente(EmpleadoCompleto empleado)
+        {
+            if (empleado == null)
+                return "";
+
+            if (empleado.EsReingreso && !string.IsNullOrWhiteSpace(empleado.FechaReingresoAlta))
+            {
+                return empleado.FechaReingresoAlta;
+            }
+
+            return empleado.FechaAlta ?? "";
+        }
+
+        private static string ObtenerFechaBajaVigente(EmpleadoCompleto empleado)
+        {
+            if (empleado == null)
+                return "";
+
+            return empleado.EsReingreso ? empleado.FechaReingresoBaja ?? "" : empleado.FechaBaja ?? "";
         }
 
         private int ObtenerAnioFecha(string fecha)
@@ -3607,8 +4018,17 @@ namespace NOMINA_2025
             var idsEnQuincenaAnterior = new HashSet<string>();
             if (File.Exists(archivoAnterior))
             {
-                try { idsEnQuincenaAnterior = NominaJsonService.Cargar(archivoAnterior).Select(d => d.idNomina).ToHashSet(); }
-                catch { /* si no se puede leer, se trata como si no existiera */ }
+                try
+                {
+                    var nominaAnterior = NominaJsonService.CargarV3(archivoAnterior);
+                    idsEnQuincenaAnterior = nominaAnterior.Empleados.Select(e => e.IdEmpleado.ToString()).ToHashSet();
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("No se pudo verificar la nómina anterior.\n\n" + ex.Message + "\n\n" + "No se realizará la detección automática de empleados sin pago anterior.",
+                        "Consulta de nómina anterior", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
             }
 
             ObtenerRangoQuincena(out _, out DateTime finAct);
@@ -3645,6 +4065,23 @@ namespace NOMINA_2025
             }
         }
 
+        private void ActualizarTotalExentaSeparacion(DataGridViewRow fila)
+        {
+            decimal totalExenta = 0m;
+
+            foreach (string columna in _brutoPorExentaSeparacion.Keys)
+            {
+                if (columna == "ExIndemnizacion" && _tipoColumnasActual != TipoNominaCaptura.Liquidacion)
+                {
+                    continue;
+                }
+
+                totalExenta += GetDecimalSeguro(fila, columna);
+            }
+
+            fila.Cells["PercExenta"].Value = totalExenta.ToString("F2", CultureInfo.InvariantCulture);
+        }
+
         private void RegistrarPagosEspecialesSiAplica(string nombreCarpetaEmpresa, int anio)
         {
             if (_empleadosNuevosSinPagoAnterior.Count == 0) return;
@@ -3669,15 +4106,21 @@ namespace NOMINA_2025
 
                 LogService.RegistrarEventoNomina(nombre, resultado, nombreCarpetaEmpresa, anio);
 
-                if (resultado == ResultadoPagoEspecial.Excedido)
-                    _ = EmailService.NotificarPagoExcedidoAsync(Environment.MachineName, _datosEmpresa?.nombre ?? "EMPRESA", nombre);
+                if (resultado == ResultadoPagoEspecial.Excedido) _ = EmailService.NotificarPagoExcedidoAsync(Environment.MachineName, _datosEmpresa?.nombre ?? "EMPRESA", nombre);
             }
         }
 
-        private void chkBoxCE_Leave(object sender, EventArgs e)
+        private void txtCE_Leave(object sender, EventArgs e)
         {
             if (!chkBoxCE.Checked)
                 return;
+
+            TipoNominaCaptura tipo = PerfilColumnasNomina.Clasificar(cbMotivo.SelectedItem?.ToString() ?? "");
+
+            if (!rdiobtnEspecial.Checked || (tipo != TipoNominaCaptura.PTU && tipo != TipoNominaCaptura.Aguinaldo))
+            {
+                return;
+            }
 
             if (!TryObtenerExentaGlobal(out _))
             {
@@ -3700,6 +4143,33 @@ namespace NOMINA_2025
                 return;
 
             string columna = dgvMostrarPersonal.Columns[e.ColumnIndex].Name;
+
+            if (_brutoPorExentaSeparacion.TryGetValue(columna, out string columnaBruta))
+            {
+                string texxto = (e.FormattedValue?.ToString() ?? "").Replace("$", "").Trim();
+
+                if (string.IsNullOrWhiteSpace(texxto))
+                    return;
+
+                bool valido = decimal.TryParse(texxto, NumberStyles.Number, CultureInfo.GetCultureInfo("es-MX"), out decimal exxenta);
+
+                if (!valido)
+                {
+                    valido = decimal.TryParse(texxto, NumberStyles.Number, CultureInfo.InvariantCulture, out exxenta);
+                }
+
+                decimal bruto = GetDecimalSeguro(fila, columnaBruta);
+
+                if (!valido || exxenta < 0m || decimal.Round(exxenta, 2) != exxenta || exxenta > bruto)
+                {
+                    MessageBox.Show("La percepción exenta debe ser un importe válido, con máximo dos decimales, y no exceder el bruto del concepto.", "Exenta inválida",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+
+                    e.Cancel = true;
+                }
+
+                return;
+            }
 
             if (columna != "PercExenta")
                 return;
@@ -3734,6 +4204,49 @@ namespace NOMINA_2025
                     "Percepción exenta excedida", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 e.Cancel = true;
             }
+        }
+
+        private bool ValidarDesgloseExentaSeparacion(DataGridViewRow fila, TipoNominaCaptura tipo, out string error)
+        {
+            error = "";
+            decimal suma = 0m;
+
+            foreach (var campo in _brutoPorExentaSeparacion)
+            {
+                decimal exenta = GetDecimalSeguro(fila, campo.Key);
+
+                // No permitir exenta de indemnización en un finiquito, donde OF es Bono.
+                if (campo.Key == "ExIndemnizacion" && tipo != TipoNominaCaptura.Liquidacion)
+                {
+                    if (exenta != 0m)
+                    {
+                        error = "Existe una exenta de indemnización en una nómina sin ese concepto.";
+                        return false;
+                    }
+
+                    continue;
+                }
+
+                decimal bruto = GetDecimalSeguro(fila, campo.Value);
+
+                if (exenta < 0m || exenta > bruto)
+                {
+                    error = $"La exenta de {campo.Key} excede el bruto correspondiente.";
+                    return false;
+                }
+
+                suma += exenta;
+            }
+
+            decimal totalExenta = GetDecimalSeguro(fila, "PercExenta");
+
+            if (Math.Abs(suma - totalExenta) > 0.01m)
+            {
+                error = "El desglose no coincide con Percepción Exenta total.";
+                return false;
+            }
+
+            return true;
         }
     }
 }

@@ -96,6 +96,71 @@ namespace Nomina_2026_NET8
         public static bool ValidateHmac(byte[] data, byte[] expectedHmac)
             => ComputeHmac(data).SequenceEqual(expectedHmac);
 
+        // ===================================================
+        // CIFRADO EXCLUSIVO PARA NÓMINAS JSON V3
+        // ===================================================
+
+        // Derivar una clave independiente para nóminas V3 sin modificar la clave utilizada por RUEP.dat.
+        private static byte[] ObtenerClaveNominaV3()
+        {
+            return HMACSHA256.HashData(Key, Encoding.UTF8.GetBytes("NOMINEITOR/NOMINA/JSON-V3/AES-GCM"));
+        }
+
+        private static byte[] ObtenerDatosAutenticadosV3()
+        {
+            return Encoding.UTF8.GetBytes("NOMINEITOR|NOMINA|V3|AES-256-GCM");
+        }
+
+        public static byte[] EncryptNominaV3(string jsonPlano, out byte[] nonce, out byte[] tag)
+        {
+            if (jsonPlano == null)
+                throw new ArgumentNullException(nameof(jsonPlano));
+
+            nonce = RandomNumberGenerator.GetBytes(12);
+            tag = new byte[16];
+
+            byte[] texto = Encoding.UTF8.GetBytes(jsonPlano);
+            byte[] cifrado = new byte[texto.Length];
+
+            byte[] clave = ObtenerClaveNominaV3();
+
+            try
+            {
+                using var aes = new AesGcm(clave, 16);
+
+                aes.Encrypt(nonce, texto, cifrado, tag, ObtenerDatosAutenticadosV3());
+                return cifrado;
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(clave);
+                CryptographicOperations.ZeroMemory(texto);
+            }
+        }
+
+        public static string DecryptNominaV3(byte[] cifrado, byte[] nonce, byte[] tag)
+        {
+            if (cifrado == null || nonce == null || tag == null || nonce.Length != 12 || tag.Length != 16)
+            {
+                throw new CryptographicException("Estructura de cifrado V3 inválida.");
+            }
+
+            byte[] clave = ObtenerClaveNominaV3();
+            byte[] texto = new byte[cifrado.Length];
+
+            try
+            {
+                using var aes = new AesGcm(clave, 16);
+                aes.Decrypt(nonce, cifrado, tag, texto, ObtenerDatosAutenticadosV3());
+                return Encoding.UTF8.GetString(texto);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(clave);
+                CryptographicOperations.ZeroMemory(texto);
+            }
+        }
+
         // ── Privado ───────────────────────────────────────────────────────
 
         /// <summary>

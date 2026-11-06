@@ -65,6 +65,230 @@ namespace NOMINA_2025
             };
         }
 
+        public static Dictionary<string, decimal> ObtenerConceptosParaJson(TipoNominaCaptura tipo, string motivo, Func<string, decimal> leerColumna)
+        {
+            if (leerColumna == null)
+                throw new ArgumentNullException(nameof(leerColumna));
+
+            var conceptos = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+            var columnasMapeadas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            void Agregar(string columna, string concepto)
+            {
+                columnasMapeadas.Add(columna);
+                decimal importe = leerColumna(columna);
+
+                // Omitir conceptos que no tuvieron movimiento.
+                if (importe == 0m)
+                    return;
+
+                // Nunca permitir que dos columnas distintas
+                // representen el mismo concepto económico.
+                if (!conceptos.TryAdd(concepto, importe))
+                {
+                    throw new InvalidOperationException($"El concepto '{concepto}' aparece duplicado.");
+                }
+            }
+
+            // La columna Salario mantiene su propia identidad.
+            Agregar("Salario", "SALARIO");
+
+            switch (tipo)
+            {
+                case TipoNominaCaptura.PTU:
+                    Agregar("Otras", "PTU");
+                    break;
+
+                case TipoNominaCaptura.Aguinaldo:
+                    Agregar("Otras", "AGUINALDO");
+                    break;
+
+                case TipoNominaCaptura.Bono:
+                    Agregar("OF", "BONO");
+                    break;
+
+                case TipoNominaCaptura.Finiquito:
+                    Agregar("hsNorm", "SUELDO_VACACIONES");
+                    Agregar("hsDobles", "AGUINALDO");
+                    Agregar("hsTriples", "PRIMA_ANTIGUEDAD");
+                    Agregar("OF", "BONO");
+                    Agregar("PVacac", "PRIMA_VACACIONAL");
+                    Agregar("Otras", "OTRAS");
+                    break;
+
+                case TipoNominaCaptura.Liquidacion:
+                    Agregar("hsNorm", "COMPENSACIONES");
+                    Agregar("hsDobles", "AGUINALDO");
+                    Agregar("hsTriples", "PRIMA_ANTIGUEDAD");
+                    Agregar("OF", "INDEMNIZACION");
+                    Agregar("PVacac", "PRIMA_VACACIONAL");
+                    Agregar("Otras", "OTRAS");
+                    break;
+
+                case TipoNominaCaptura.Otra:
+                    string motivoNormalizado = Normalizar(motivo);
+
+                    if (motivoNormalizado.Contains("VACAC"))
+                    {
+                        Agregar("Otras", "PRIMA_VACACIONAL");
+                    }
+                    else
+                    {
+                        // Conservar la identidad del motivo especial.
+                        string nombre = NombreArchivoMotivo(motivo);
+                        string clave = string.IsNullOrWhiteSpace(nombre) ? "OTRAS" : "OTRO_" + nombre;
+                        Agregar("Otras", clave);
+                    }
+                    break;
+
+                default:
+                    // Nómina ordinaria: conservar los conceptos identificados por sus columnas actuales.
+                    Agregar("hsNorm", "HORAS_NORMALES");
+                    Agregar("hsDobles", "HORAS_DOBLES");
+                    Agregar("hsTriples", "HORAS_TRIPLES");
+                    Agregar("OF", "OF");
+                    Agregar("PVacac", "PRIMA_VACACIONAL");
+                    Agregar("Otras", "OTRAS");
+                    break;
+            }
+
+            // No permitir que una columna con importe quede fuera del mapeo sin informar al contador.
+            string[] columnasEconomicas = { "Salario", "hsNorm", "hsDobles", "hsTriples", "OF", "PVacac", "Otras" };
+
+            foreach (string columna in columnasEconomicas)
+            {
+                if (!columnasMapeadas.Contains(columna) && leerColumna(columna) != 0m)
+                {
+                    throw new InvalidOperationException($"La columna '{columna}' contiene un importe " + $"que no corresponde al tipo de nómina '{tipo}'.");
+                }
+            }
+
+            // Los conceptos de finiquitos y liquidaciones tendrán identificadores propios en el JSON.
+            if (EsSeparacion(tipo))
+            {
+                string prefijo = tipo == TipoNominaCaptura.Finiquito ? "FINIQUITO_" : "LIQUIDACION_";
+                var conceptosIdentificados = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var concepto in conceptos)
+                {
+                    conceptosIdentificados.Add(prefijo + concepto.Key, concepto.Value);
+                }
+
+                return conceptosIdentificados;
+            }
+
+            // Para PTU, aguinaldo, bono y nómina ordinaria se conservan las claves económicas existentes.
+            return conceptos;
+        }
+
+
+        public static Dictionary<string, decimal> ObtenerExencionesParaJson(TipoNominaCaptura tipo, string motivo, Func<string, decimal> leerColumna, IReadOnlyDictionary<string, decimal> conceptos)
+        {
+            if (leerColumna == null)
+                throw new ArgumentNullException(nameof(leerColumna));
+
+            if (conceptos == null)
+                throw new ArgumentNullException(nameof(conceptos));
+
+            var exenciones = new Dictionary<string, decimal>(
+                StringComparer.OrdinalIgnoreCase);
+
+            decimal totalExento = leerColumna("PercExenta");
+
+            if (totalExento < 0m)
+                throw new InvalidOperationException("La percepción exenta no puede ser negativa.");
+
+            void Agregar(string columna, string concepto)
+            {
+                decimal exenta = leerColumna(columna);
+
+                if (exenta == 0m)
+                    return;
+
+                if (exenta < 0m)
+                    throw new InvalidOperationException($"La exenta de '{concepto}' es negativa.");
+
+                if (!conceptos.TryGetValue(concepto, out decimal bruto))
+                {
+                    throw new InvalidOperationException($"El concepto '{concepto}' no tiene un importe bruto registrado.");
+                }
+
+                if (exenta > bruto)
+                    throw new InvalidOperationException($"La exenta de '{concepto}' supera su importe bruto.");
+
+                exenciones.Add(concepto, exenta);
+            }
+
+            if (EsSeparacion(tipo))
+            {
+                string prefijo = tipo == TipoNominaCaptura.Finiquito ? "FINIQUITO_" : "LIQUIDACION_";
+
+                Agregar("ExAguinaldo", prefijo + "AGUINALDO");
+                Agregar("ExPrimaVacacional", prefijo + "PRIMA_VACACIONAL");
+                Agregar("ExPrimaAntiguedad", prefijo + "PRIMA_ANTIGUEDAD");
+
+                if (tipo == TipoNominaCaptura.Liquidacion)
+                {
+                    Agregar("ExIndemnizacion", prefijo + "INDEMNIZACION");
+                }
+                else if (leerColumna("ExIndemnizacion") != 0m)
+                {
+                    throw new InvalidOperationException("Un finiquito no puede contener una exención de indemnización en esta columna.");
+                }
+            }
+            else if (totalExento > 0m)
+            {
+                string concepto;
+
+                switch (tipo)
+                {
+                    case TipoNominaCaptura.PTU:
+                        concepto = "PTU";
+                        break;
+
+                    case TipoNominaCaptura.Aguinaldo:
+                        concepto = "AGUINALDO";
+                        break;
+
+                    case TipoNominaCaptura.Ordinaria:
+                        concepto = "PRIMA_VACACIONAL";
+                        break;
+
+                    case TipoNominaCaptura.Otra
+                        when Normalizar(motivo).Contains("VACAC"):
+                        concepto = "PRIMA_VACACIONAL";
+                        break;
+
+                    default:
+                        throw new InvalidOperationException("La percepción exenta necesita un concepto de origen identificado.");
+                }
+
+                if (!conceptos.TryGetValue(
+                    concepto, out decimal bruto))
+                {
+                    throw new InvalidOperationException($"No existe el concepto bruto '{concepto}' para asociar la exención.");
+                }
+
+                if (totalExento > bruto)
+                    throw new InvalidOperationException($"La percepción exenta supera el bruto " + $"del concepto '{concepto}'.");
+
+                exenciones.Add(concepto, totalExento);
+            }
+
+            decimal sumaExenta = 0m;
+
+            foreach (decimal importe in exenciones.Values)
+                sumaExenta += importe;
+
+            if (Math.Abs(sumaExenta - totalExento) > 0.01m)
+            {
+                throw new InvalidOperationException("La suma de exenciones por concepto no coincide con Percepción Exenta.");
+            }
+
+            return exenciones;
+        }
+
+
         // Nombre de archivo sin acentos ni espacios (evita "LIQUIDACIÓN.json").
         private static readonly string[] _mesesAbrev = { "ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC" };
 

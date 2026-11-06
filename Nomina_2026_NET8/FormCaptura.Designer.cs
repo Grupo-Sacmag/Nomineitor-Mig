@@ -30,8 +30,8 @@
         {
             System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(FormCaptura));
             DataGridViewCellStyle dataGridViewCellStyle1 = new DataGridViewCellStyle();
-            DataGridViewCellStyle dataGridViewCellStyle15 = new DataGridViewCellStyle();
-            DataGridViewCellStyle dataGridViewCellStyle16 = new DataGridViewCellStyle();
+            DataGridViewCellStyle dataGridViewCellStyle19 = new DataGridViewCellStyle();
+            DataGridViewCellStyle dataGridViewCellStyle20 = new DataGridViewCellStyle();
             DataGridViewCellStyle dataGridViewCellStyle2 = new DataGridViewCellStyle();
             DataGridViewCellStyle dataGridViewCellStyle3 = new DataGridViewCellStyle();
             DataGridViewCellStyle dataGridViewCellStyle4 = new DataGridViewCellStyle();
@@ -45,6 +45,10 @@
             DataGridViewCellStyle dataGridViewCellStyle12 = new DataGridViewCellStyle();
             DataGridViewCellStyle dataGridViewCellStyle13 = new DataGridViewCellStyle();
             DataGridViewCellStyle dataGridViewCellStyle14 = new DataGridViewCellStyle();
+            DataGridViewCellStyle dataGridViewCellStyle15 = new DataGridViewCellStyle();
+            DataGridViewCellStyle dataGridViewCellStyle16 = new DataGridViewCellStyle();
+            DataGridViewCellStyle dataGridViewCellStyle17 = new DataGridViewCellStyle();
+            DataGridViewCellStyle dataGridViewCellStyle18 = new DataGridViewCellStyle();
             tsOpciones = new ToolStrip();
             tsmArchivo = new ToolStripDropDownButton();
             tsArchivarNomina = new ToolStripMenuItem();
@@ -154,9 +158,13 @@
             Salario = new DataGridViewTextBoxColumn();
             hsNorm = new DataGridViewTextBoxColumn();
             hsDobles = new DataGridViewTextBoxColumn();
+            ExAguinaldo = new DataGridViewTextBoxColumn();
             hsTriples = new DataGridViewTextBoxColumn();
+            ExPrimaAntiguedad = new DataGridViewTextBoxColumn();
             OF = new DataGridViewTextBoxColumn();
+            ExIndemnizacion = new DataGridViewTextBoxColumn();
             PVacac = new DataGridViewTextBoxColumn();
+            ExPrimaVacacional = new DataGridViewTextBoxColumn();
             Otras = new DataGridViewTextBoxColumn();
             PercExenta = new DataGridViewTextBoxColumn();
             TotIngr = new DataGridViewTextBoxColumn();
@@ -812,7 +820,6 @@
             chkBoxCE.Text = "Aplicar percepción exenta global";
             chkBoxCE.UseVisualStyleBackColor = true;
             chkBoxCE.CheckedChanged += chkBoxCE_CheckedChanged;
-            chkBoxCE.Leave += chkBoxCE_Leave;
             // 
             // lblCuestion
             // 
@@ -862,20 +869,21 @@
             // 
             lblCE.AutoSize = true;
             lblCE.Font = new Font("Microsoft Sans Serif", 9.75F, FontStyle.Regular, GraphicsUnit.Point, 0);
-            lblCE.Location = new Point(270, 112);
+            lblCE.Location = new Point(342, 117);
             lblCE.Margin = new Padding(4, 0, 4, 0);
             lblCE.Name = "lblCE";
-            lblCE.Size = new Size(186, 16);
+            lblCE.Size = new Size(51, 16);
             lblCE.TabIndex = 34;
-            lblCE.Text = "Importe exento por empleado:";
+            lblCE.Text = "Exento:";
             // 
             // txtCE
             // 
-            txtCE.Location = new Point(464, 110);
+            txtCE.Location = new Point(401, 115);
             txtCE.Margin = new Padding(4, 3, 4, 3);
             txtCE.Name = "txtCE";
             txtCE.Size = new Size(136, 23);
             txtCE.TabIndex = 33;
+            txtCE.Leave += txtCE_Leave;
             // 
             // gbQuincena
             // 
@@ -983,27 +991,27 @@
             dataGridViewCellStyle1.WrapMode = DataGridViewTriState.True;
             dgvMostrarPersonal.ColumnHeadersDefaultCellStyle = dataGridViewCellStyle1;
             dgvMostrarPersonal.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
-            dgvMostrarPersonal.Columns.AddRange(new DataGridViewColumn[] { NumeroEmpleado, NombreEmpleado, FechaAl, DiasTrabajados, Salario, hsNorm, hsDobles, hsTriples, OF, PVacac, Otras, PercExenta, TotIngr, Ispt, SubEmp, IMSS, Prestamos, FONACOT, PensionAliment, INFONAVIT, TotDeduc, NETO, BANAMEX });
-            dataGridViewCellStyle15.Alignment = DataGridViewContentAlignment.MiddleLeft;
-            dataGridViewCellStyle15.BackColor = SystemColors.Window;
-            dataGridViewCellStyle15.Font = new Font("Microsoft Sans Serif", 9.75F, FontStyle.Regular, GraphicsUnit.Point, 0);
-            dataGridViewCellStyle15.ForeColor = SystemColors.ControlText;
-            dataGridViewCellStyle15.SelectionBackColor = Color.LimeGreen;
-            dataGridViewCellStyle15.SelectionForeColor = Color.Black;
-            dataGridViewCellStyle15.WrapMode = DataGridViewTriState.False;
-            dgvMostrarPersonal.DefaultCellStyle = dataGridViewCellStyle15;
+            dgvMostrarPersonal.Columns.AddRange(new DataGridViewColumn[] { NumeroEmpleado, NombreEmpleado, FechaAl, DiasTrabajados, Salario, hsNorm, hsDobles, ExAguinaldo, hsTriples, ExPrimaAntiguedad, OF, ExIndemnizacion, PVacac, ExPrimaVacacional, Otras, PercExenta, TotIngr, Ispt, SubEmp, IMSS, Prestamos, FONACOT, PensionAliment, INFONAVIT, TotDeduc, NETO, BANAMEX });
+            dataGridViewCellStyle19.Alignment = DataGridViewContentAlignment.MiddleLeft;
+            dataGridViewCellStyle19.BackColor = SystemColors.Window;
+            dataGridViewCellStyle19.Font = new Font("Microsoft Sans Serif", 9.75F, FontStyle.Regular, GraphicsUnit.Point, 0);
+            dataGridViewCellStyle19.ForeColor = SystemColors.ControlText;
+            dataGridViewCellStyle19.SelectionBackColor = Color.LimeGreen;
+            dataGridViewCellStyle19.SelectionForeColor = Color.Black;
+            dataGridViewCellStyle19.WrapMode = DataGridViewTriState.False;
+            dgvMostrarPersonal.DefaultCellStyle = dataGridViewCellStyle19;
             dgvMostrarPersonal.Dock = DockStyle.Fill;
             dgvMostrarPersonal.Location = new Point(0, 0);
             dgvMostrarPersonal.Margin = new Padding(4, 3, 4, 3);
             dgvMostrarPersonal.Name = "dgvMostrarPersonal";
-            dataGridViewCellStyle16.Alignment = DataGridViewContentAlignment.MiddleLeft;
-            dataGridViewCellStyle16.BackColor = SystemColors.Control;
-            dataGridViewCellStyle16.Font = new Font("Microsoft Sans Serif", 9F, FontStyle.Regular, GraphicsUnit.Point, 0);
-            dataGridViewCellStyle16.ForeColor = SystemColors.WindowText;
-            dataGridViewCellStyle16.SelectionBackColor = Color.LimeGreen;
-            dataGridViewCellStyle16.SelectionForeColor = Color.Black;
-            dataGridViewCellStyle16.WrapMode = DataGridViewTriState.True;
-            dgvMostrarPersonal.RowHeadersDefaultCellStyle = dataGridViewCellStyle16;
+            dataGridViewCellStyle20.Alignment = DataGridViewContentAlignment.MiddleLeft;
+            dataGridViewCellStyle20.BackColor = SystemColors.Control;
+            dataGridViewCellStyle20.Font = new Font("Microsoft Sans Serif", 9F, FontStyle.Regular, GraphicsUnit.Point, 0);
+            dataGridViewCellStyle20.ForeColor = SystemColors.WindowText;
+            dataGridViewCellStyle20.SelectionBackColor = Color.LimeGreen;
+            dataGridViewCellStyle20.SelectionForeColor = Color.Black;
+            dataGridViewCellStyle20.WrapMode = DataGridViewTriState.True;
+            dgvMostrarPersonal.RowHeadersDefaultCellStyle = dataGridViewCellStyle20;
             dgvMostrarPersonal.RowHeadersVisible = false;
             dgvMostrarPersonal.SelectionMode = DataGridViewSelectionMode.CellSelect;
             dgvMostrarPersonal.Size = new Size(2221, 997);
@@ -1075,6 +1083,14 @@
             hsDobles.Resizable = DataGridViewTriState.False;
             hsDobles.Width = 70;
             // 
+            // ExAguinaldo
+            // 
+            dataGridViewCellStyle3.Format = "N2";
+            ExAguinaldo.DefaultCellStyle = dataGridViewCellStyle3;
+            ExAguinaldo.HeaderText = "Exenta Aguinaldo";
+            ExAguinaldo.Name = "ExAguinaldo";
+            ExAguinaldo.Visible = false;
+            // 
             // hsTriples
             // 
             hsTriples.HeaderText = "Hr. Tripl.";
@@ -1082,31 +1098,55 @@
             hsTriples.Resizable = DataGridViewTriState.False;
             hsTriples.Width = 70;
             // 
+            // ExPrimaAntiguedad
+            // 
+            dataGridViewCellStyle4.Format = "N2";
+            ExPrimaAntiguedad.DefaultCellStyle = dataGridViewCellStyle4;
+            ExPrimaAntiguedad.HeaderText = "Exenta Prima Antigüedad";
+            ExPrimaAntiguedad.Name = "ExPrimaAntiguedad";
+            ExPrimaAntiguedad.Visible = false;
+            // 
             // OF
             // 
-            dataGridViewCellStyle3.Alignment = DataGridViewContentAlignment.MiddleRight;
-            dataGridViewCellStyle3.Format = "N2";
-            OF.DefaultCellStyle = dataGridViewCellStyle3;
+            dataGridViewCellStyle5.Alignment = DataGridViewContentAlignment.MiddleRight;
+            dataGridViewCellStyle5.Format = "N2";
+            OF.DefaultCellStyle = dataGridViewCellStyle5;
             OF.HeaderText = "O. F.";
             OF.Name = "OF";
             OF.Resizable = DataGridViewTriState.False;
             OF.Width = 65;
             // 
+            // ExIndemnizacion
+            // 
+            dataGridViewCellStyle6.Format = "N2";
+            ExIndemnizacion.DefaultCellStyle = dataGridViewCellStyle6;
+            ExIndemnizacion.HeaderText = "Exenta Indemnización";
+            ExIndemnizacion.Name = "ExIndemnizacion";
+            ExIndemnizacion.Visible = false;
+            // 
             // PVacac
             // 
-            dataGridViewCellStyle4.Alignment = DataGridViewContentAlignment.MiddleRight;
-            dataGridViewCellStyle4.Format = "N2";
-            PVacac.DefaultCellStyle = dataGridViewCellStyle4;
+            dataGridViewCellStyle7.Alignment = DataGridViewContentAlignment.MiddleRight;
+            dataGridViewCellStyle7.Format = "N2";
+            PVacac.DefaultCellStyle = dataGridViewCellStyle7;
             PVacac.HeaderText = "Prima Vacacional";
             PVacac.Name = "PVacac";
             PVacac.Resizable = DataGridViewTriState.False;
             PVacac.Width = 70;
             // 
+            // ExPrimaVacacional
+            // 
+            dataGridViewCellStyle8.Format = "N2";
+            ExPrimaVacacional.DefaultCellStyle = dataGridViewCellStyle8;
+            ExPrimaVacacional.HeaderText = "Exenta Prima Vacacional";
+            ExPrimaVacacional.Name = "ExPrimaVacacional";
+            ExPrimaVacacional.Visible = false;
+            // 
             // Otras
             // 
-            dataGridViewCellStyle5.Alignment = DataGridViewContentAlignment.MiddleRight;
-            dataGridViewCellStyle5.Format = "N2";
-            Otras.DefaultCellStyle = dataGridViewCellStyle5;
+            dataGridViewCellStyle9.Alignment = DataGridViewContentAlignment.MiddleRight;
+            dataGridViewCellStyle9.Format = "N2";
+            Otras.DefaultCellStyle = dataGridViewCellStyle9;
             Otras.HeaderText = "Otras";
             Otras.Name = "Otras";
             Otras.Resizable = DataGridViewTriState.False;
@@ -1114,9 +1154,9 @@
             // 
             // PercExenta
             // 
-            dataGridViewCellStyle6.Alignment = DataGridViewContentAlignment.MiddleRight;
-            dataGridViewCellStyle6.Format = "N2";
-            PercExenta.DefaultCellStyle = dataGridViewCellStyle6;
+            dataGridViewCellStyle10.Alignment = DataGridViewContentAlignment.MiddleRight;
+            dataGridViewCellStyle10.Format = "N2";
+            PercExenta.DefaultCellStyle = dataGridViewCellStyle10;
             PercExenta.HeaderText = "Percepción Exenta";
             PercExenta.Name = "PercExenta";
             PercExenta.Resizable = DataGridViewTriState.False;
@@ -1132,9 +1172,9 @@
             // 
             // Ispt
             // 
-            dataGridViewCellStyle7.Alignment = DataGridViewContentAlignment.MiddleRight;
-            dataGridViewCellStyle7.Format = "N2";
-            Ispt.DefaultCellStyle = dataGridViewCellStyle7;
+            dataGridViewCellStyle11.Alignment = DataGridViewContentAlignment.MiddleRight;
+            dataGridViewCellStyle11.Format = "N2";
+            Ispt.DefaultCellStyle = dataGridViewCellStyle11;
             Ispt.HeaderText = "ISPT";
             Ispt.Name = "Ispt";
             Ispt.ReadOnly = true;
@@ -1143,9 +1183,9 @@
             // 
             // SubEmp
             // 
-            dataGridViewCellStyle8.Alignment = DataGridViewContentAlignment.MiddleRight;
-            dataGridViewCellStyle8.Format = "N2";
-            SubEmp.DefaultCellStyle = dataGridViewCellStyle8;
+            dataGridViewCellStyle12.Alignment = DataGridViewContentAlignment.MiddleRight;
+            dataGridViewCellStyle12.Format = "N2";
+            SubEmp.DefaultCellStyle = dataGridViewCellStyle12;
             SubEmp.HeaderText = "Subsidio";
             SubEmp.Name = "SubEmp";
             SubEmp.ReadOnly = true;
@@ -1154,9 +1194,9 @@
             // 
             // IMSS
             // 
-            dataGridViewCellStyle9.Alignment = DataGridViewContentAlignment.MiddleRight;
-            dataGridViewCellStyle9.Format = "N2";
-            IMSS.DefaultCellStyle = dataGridViewCellStyle9;
+            dataGridViewCellStyle13.Alignment = DataGridViewContentAlignment.MiddleRight;
+            dataGridViewCellStyle13.Format = "N2";
+            IMSS.DefaultCellStyle = dataGridViewCellStyle13;
             IMSS.HeaderText = "IMSS";
             IMSS.Name = "IMSS";
             IMSS.ReadOnly = true;
@@ -1165,9 +1205,9 @@
             // 
             // Prestamos
             // 
-            dataGridViewCellStyle10.Alignment = DataGridViewContentAlignment.MiddleRight;
-            dataGridViewCellStyle10.Format = "N2";
-            Prestamos.DefaultCellStyle = dataGridViewCellStyle10;
+            dataGridViewCellStyle14.Alignment = DataGridViewContentAlignment.MiddleRight;
+            dataGridViewCellStyle14.Format = "N2";
+            Prestamos.DefaultCellStyle = dataGridViewCellStyle14;
             Prestamos.HeaderText = "Préstamos";
             Prestamos.Name = "Prestamos";
             Prestamos.Resizable = DataGridViewTriState.False;
@@ -1175,9 +1215,9 @@
             // 
             // FONACOT
             // 
-            dataGridViewCellStyle11.Alignment = DataGridViewContentAlignment.MiddleRight;
-            dataGridViewCellStyle11.Format = "N2";
-            FONACOT.DefaultCellStyle = dataGridViewCellStyle11;
+            dataGridViewCellStyle15.Alignment = DataGridViewContentAlignment.MiddleRight;
+            dataGridViewCellStyle15.Format = "N2";
+            FONACOT.DefaultCellStyle = dataGridViewCellStyle15;
             FONACOT.HeaderText = "FONACOT";
             FONACOT.Name = "FONACOT";
             FONACOT.Resizable = DataGridViewTriState.False;
@@ -1185,9 +1225,9 @@
             // 
             // PensionAliment
             // 
-            dataGridViewCellStyle12.Alignment = DataGridViewContentAlignment.MiddleRight;
-            dataGridViewCellStyle12.Format = "N2";
-            PensionAliment.DefaultCellStyle = dataGridViewCellStyle12;
+            dataGridViewCellStyle16.Alignment = DataGridViewContentAlignment.MiddleRight;
+            dataGridViewCellStyle16.Format = "N2";
+            PensionAliment.DefaultCellStyle = dataGridViewCellStyle16;
             PensionAliment.HeaderText = "Pension Alimenticia";
             PensionAliment.Name = "PensionAliment";
             PensionAliment.Resizable = DataGridViewTriState.False;
@@ -1195,9 +1235,9 @@
             // 
             // INFONAVIT
             // 
-            dataGridViewCellStyle13.Alignment = DataGridViewContentAlignment.MiddleRight;
-            dataGridViewCellStyle13.Format = "N2";
-            INFONAVIT.DefaultCellStyle = dataGridViewCellStyle13;
+            dataGridViewCellStyle17.Alignment = DataGridViewContentAlignment.MiddleRight;
+            dataGridViewCellStyle17.Format = "N2";
+            INFONAVIT.DefaultCellStyle = dataGridViewCellStyle17;
             INFONAVIT.HeaderText = "INFONAVIT";
             INFONAVIT.Name = "INFONAVIT";
             INFONAVIT.Resizable = DataGridViewTriState.False;
@@ -1221,9 +1261,9 @@
             // 
             // BANAMEX
             // 
-            dataGridViewCellStyle14.Alignment = DataGridViewContentAlignment.MiddleCenter;
-            dataGridViewCellStyle14.Format = "N2";
-            BANAMEX.DefaultCellStyle = dataGridViewCellStyle14;
+            dataGridViewCellStyle18.Alignment = DataGridViewContentAlignment.MiddleCenter;
+            dataGridViewCellStyle18.Format = "N2";
+            BANAMEX.DefaultCellStyle = dataGridViewCellStyle18;
             BANAMEX.HeaderText = "BANAMEX";
             BANAMEX.Name = "BANAMEX";
             BANAMEX.ReadOnly = true;
@@ -1364,6 +1404,9 @@
         private System.Windows.Forms.RadioButton rdiobtnNormal;
         private System.Windows.Forms.Panel panelContenedorDGV;
         public System.Windows.Forms.DataGridView dgvMostrarPersonal;
+        private Label lblDatos;
+        private Label lblBuscarEnGrid;
+        private TextBox txtBuscarEnGrid;
         private DataGridViewTextBoxColumn NumeroEmpleado;
         private DataGridViewTextBoxColumn NombreEmpleado;
         private DataGridViewTextBoxColumn FechaAl;
@@ -1371,9 +1414,13 @@
         private DataGridViewTextBoxColumn Salario;
         private DataGridViewTextBoxColumn hsNorm;
         private DataGridViewTextBoxColumn hsDobles;
+        private DataGridViewTextBoxColumn ExAguinaldo;
         private DataGridViewTextBoxColumn hsTriples;
+        private DataGridViewTextBoxColumn ExPrimaAntiguedad;
         private DataGridViewTextBoxColumn OF;
+        private DataGridViewTextBoxColumn ExIndemnizacion;
         private DataGridViewTextBoxColumn PVacac;
+        private DataGridViewTextBoxColumn ExPrimaVacacional;
         private DataGridViewTextBoxColumn Otras;
         private DataGridViewTextBoxColumn PercExenta;
         private DataGridViewTextBoxColumn TotIngr;
@@ -1387,8 +1434,5 @@
         private DataGridViewTextBoxColumn TotDeduc;
         private DataGridViewTextBoxColumn NETO;
         private DataGridViewTextBoxColumn BANAMEX;
-        private Label lblDatos;
-        private Label lblBuscarEnGrid;
-        private TextBox txtBuscarEnGrid;
     }
 }
