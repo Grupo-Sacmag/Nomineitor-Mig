@@ -14,7 +14,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("Nomina_2026_NET8")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+ca747d4eef128977ace13b0bf7df13455c2ed4ee")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+2ebbbeedec83a0238a1f726552730973617cb42c")]
 [assembly: System.Reflection.AssemblyProductAttribute("Nomina_2026_NET8")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Nomina_2026_NET8")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

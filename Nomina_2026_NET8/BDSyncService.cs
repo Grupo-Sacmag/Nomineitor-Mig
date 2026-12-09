@@ -1,9 +1,12 @@
 ﻿// BDSyncService.cs — VERSION LIMPIA para .NET 8
+using System.IO;
 using Microsoft.Data.SqlClient;   // 🔧 cambiado de System.Data.SqlClient
 using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Linq;
+using Newtonsoft.Json.Linq;
+using System.Globalization;
 
 namespace Nomina_2026_NET8
 {
@@ -12,11 +15,25 @@ namespace Nomina_2026_NET8
         public int Nuevos { get; set; }
         public int Actualizados { get; set; }
         public int SinCambios { get; set; }
+        public int PendientesAlta { get; set; }
         public List<string> Discrepancias { get; set; } = new();
         public bool HuboCambios => Nuevos > 0 || Actualizados > 0;
 
         public bool TieneDiscrepancias => Discrepancias.Count > 0;
-        public string Resumen => $"Nuevos: {Nuevos} | Actualizados: {Actualizados} | Sin cambios: {SinCambios}";
+        public string Resumen => $"Nuevos incorporados: {Nuevos}\n" + $"Actualizados: {Actualizados}\n" + $"Sin cambios: {SinCambios}\n" + $"Pendientes de incorporar: {PendientesAlta}";
+    }
+
+    internal class EmpleadoPendienteBD
+    {
+        public RuepEmpleado Registro { get; set; }
+        public DateTime? FechaReferenciaBD { get; set; }
+        public string NombreCompleto => $"{Registro.apellido_paterno} " + $"{Registro.apellido_materno} " + $"{Registro.nombre}";
+    }
+
+    internal class ResultadoConsultaPersonalBD
+    {
+        public List<EmpleadoPendienteBD> Empleados { get; } = new();
+        public List<string> Observaciones { get; } = new();
     }
 
     public static class BDSyncService
@@ -25,9 +42,9 @@ namespace Nomina_2026_NET8
         // En appsettings o Properties.Settings.Default.ConnectionString
         private static string ConnStr => Properties.Settings.Default.ConnectionString;
 
-        private const string SQL_SELECT = "SELECT idNomina, rfc, curp, nombre, apellidoP, apellidoM, falta, tipoVialidad, nombreDeVialidad, numeroExterior, numeroInterior, " +
-            "nombreColonia, nombreLocalidad, entidadFederativa, nombreMunicipio, cp, entreCalle, yCalle, ladaTel, numeroTel, correoElectronico, actividadEconomica, regimen, estadoDomicilio, " +
-            "estadoContDomicilio, link FROM datosSat WHERE empresa = @empresa ORDER BY apellidoP, apellidoM, nombre";
+        private const string SQL_SELECT = @"SELECT id, idNomina, rfc, curp, nombre, apellidoP, apellidoM, tipoVialidad, nombreDeVialidad, numeroExterior, numeroInterior, nombreColonia,
+            nombreLocalidad, nombreMunicipio, entidadFederativa, cp, entreCalle, yCalle, ladaTel, numeroTel, correoElectronico, actividadEconomica, regimen, estadoDomicilio, estadoContDomicilio,
+            fecha, link FROM dbo.datosSat WHERE empresa = @empresa ORDER BY idNomina, id";
 
         private static readonly Dictionary<string, int> ClavesEmpresa =
             new(StringComparer.OrdinalIgnoreCase)
@@ -42,7 +59,7 @@ namespace Nomina_2026_NET8
                 { "INGENIAL",    7 },
                 { "GEOAMBIENTE", 8 },
                 { "EPESA",       9 },
-            };
+            };        
 
         // ── API pública ───────────────────────────────────────────────────
 
@@ -77,57 +94,95 @@ namespace Nomina_2026_NET8
 
         public static SyncResult SincronizarRUEP(string rutaRUEP)
         {
-            var root = CryptoService.LoadEncrypted<RuepRoot>(rutaRUEP);
+            JObject original = CryptoService.LoadEncrypted<JObject>(rutaRUEP);
+
+            if (original == null)
+            {
+                throw new InvalidDataException("No fue posible leer RUEP.dat.");
+            }
+
+            RuepRoot root = original.ToObject<RuepRoot>();
+            RuepService.ValidarIdentificadores(root);
+
+            JObject documentoNuevo = (JObject)original.DeepClone();
 
             if (string.IsNullOrWhiteSpace(root.clave_empresa))
             {
                 string clave = ResolverClaveEmpresa(root.nombre);
-                if (string.IsNullOrEmpty(clave))
-                    throw new InvalidOperationException($"No se pudo identificar la empresa: \"{root.nombre}\"\n\nUsa 'Configurar clave BD' para asignarla manualmente.");
+
+                if (string.IsNullOrWhiteSpace(clave))
+                {
+                    throw new InvalidOperationException($"No se pudo identificar la empresa: {root.nombre}.");
+                }
 
                 root.clave_empresa = clave;
-                CryptoService.SaveEncrypted(rutaRUEP, root, true);
+                documentoNuevo["clave_empresa"] = clave;
             }
 
-            // GEOAMBIENTE: exclusión total — ni lee ni escribe en BD.
-            // Los IDs y datos correctos viven únicamente en el RUEP generado desde los archivos .dno. No hay sincronización posible.
+            // GEOAMBIENTE no participa en la sincronización.
             if (string.Equals(root.clave_empresa, "GEOAMBIENTE", StringComparison.OrdinalIgnoreCase))
             {
-                System.Diagnostics.Debug.WriteLine("[BDSyncService] GEOAMBIENTE excluida de sincronización BD.");
-                return new SyncResult();   // ← sale aquí, sin tocar la BD
+                GuardarDocumentoSincronizado(rutaRUEP, original, documentoNuevo);
+                return new SyncResult();
             }
 
-            // Para todas las demás empresas: flujo normal
             DataTable dt = ConsultarBD(root.clave_empresa);
-            if (dt.Rows.Count == 0) return new SyncResult();
+            SyncResult resultado = new SyncResult();
 
-            var result = SincronizarPorRFC(root, dt, rutaRUEP);            
+            if (dt.Rows.Count > 0)
+            {
+                resultado = SincronizarPorRFC(root, dt, documentoNuevo);
+            }
 
-            return result;
+            RuepService.ValidarIdentificadores(documentoNuevo.ToObject<RuepRoot>());
+
+            GuardarDocumentoSincronizado(rutaRUEP, original, documentoNuevo);
+
+            return resultado;
         }
 
-        public static void ActualizarEmpleadoEnBD(
-            string claveEmpresa, int idEmpleado, RuepEmpleado emp)
+        private static void GuardarDocumentoSincronizado(string rutaRUEP, JObject original, JObject documentoNuevo)
         {
-            const string SQL = "UPDATE datosSat SET rfc=@rfc, curp=@curp, nombre=@nombre, apellidoP=@apellidoP, apellidoM=@apellidoM, falta=@falta, tipoVialidad=@tipoVialidad, " +
-                "nombreDeVialidad=@nombreDeVialidad, numeroExterior=@numeroExterior, numeroInterior=@numeroInterior, nombreColonia=@nombreColonia, entidadFederativa=@entidadFederativa, " +
-                "nombreMunicipio=@nombreMunicipio, cp=@cp, estadoDomicilio=@estadoDomicilio, ladaTel=@ladaTel, numeroTel=@numeroTel, correoElectronico=@correoElectronico, " +
-                "actividadEconomica=@actividadEconomica, regimen=@regimen, link=@link WHERE idNomina=@idNomina AND empresa=@empresa";
+            if (JToken.DeepEquals(original, documentoNuevo))
+                return;
 
-            EjecutarComando(SQL, claveEmpresa, idEmpleado, emp);
-        }
+            string carpeta = Path.GetDirectoryName(Path.GetFullPath(rutaRUEP))!;
+            string carpetaRespaldos = Path.Combine(carpeta, "Respaldos_RUEP");
 
-        public static void InsertarEmpleadoEnBD(
-            string claveEmpresa, int idEmpleado, RuepEmpleado emp)
-        {
-            const string SQL =
-                "INSERT INTO datosSat (idNomina, empresa, rfc, curp, nombre, apellidoP, apellidoM, falta, tipoVialidad, nombreDeVialidad, numeroExterior, numeroInterior, nombreColonia, " +
-                "entidadFederativa, nombreMunicipio, cp, estadoDomicilio, ladaTel, numeroTel, correoElectronico, actividadEconomica, regimen, link) VALUES (@idNomina, @empresa, @rfc, @curp, " +
-                "@nombre, @apellidoP, @apellidoM, @falta, @tipoVialidad, @nombreDeVialidad, @numeroExterior, @numeroInterior, @nombreColonia, @entidadFederativa, @nombreMunicipio, " +
-                "@cp, @estadoDomicilio, @ladaTel, @numeroTel, @correoElectronico, @actividadEconomica, @regimen, @link)";
+            Directory.CreateDirectory(carpetaRespaldos);
 
-            EjecutarComando(SQL, claveEmpresa, idEmpleado, emp);
-        }
+            string id = Guid.NewGuid().ToString("N");
+            string temporal = Path.Combine(carpeta, $".RUEP_SYNC_{id}.tmp");
+            string respaldo = Path.Combine(carpetaRespaldos, $"RUEP_SYNC_{DateTime.Now:yyyyMMdd_HHmmss_fff}_{id}.dat");
+
+            try
+            {
+                CryptoService.SaveEncrypted(temporal, documentoNuevo, indented: true);
+                JObject verificado = CryptoService.LoadEncrypted<JObject>(temporal);
+
+                if (!JToken.DeepEquals(verificado, documentoNuevo))
+                {
+                    throw new InvalidDataException("La verificación del RUEP sincronizado falló.");
+                }
+
+                RuepService.ValidarIdentificadores(verificado.ToObject<RuepRoot>());
+
+                // Evitar sobrescribir cambios de otra sesión.
+                JObject discoActual = CryptoService.LoadEncrypted<JObject>(rutaRUEP);
+
+                if (!JToken.DeepEquals(discoActual, original))
+                {
+                    throw new InvalidOperationException("RUEP.dat fue modificado desde otra sesión.");
+                }
+
+                File.Replace(temporal, rutaRUEP, respaldo);
+            }
+            finally
+            {
+                if (File.Exists(temporal))
+                    File.Delete(temporal);
+            }
+        }        
 
         public static List<string> VerificarDuplicadoEnBD(string claveEmpresa, string rfc, string curp)
         {
@@ -167,50 +222,7 @@ namespace Nomina_2026_NET8
             return conflictos;
         }
 
-        // ── Helpers privados ──────────────────────────────────────────────
-
-        // UPDATE e INSERT ahora comparten este método en lugar de duplicar la apertura de conexión
-        private static void EjecutarComando(
-            string sql, string claveEmpresa, int idEmpleado, RuepEmpleado emp)
-        {
-            using var con = new SqlConnection(ConnStr);
-            con.Open();
-            using var cmd = new SqlCommand(sql, con);
-            MapearParametros(cmd, claveEmpresa, idEmpleado, emp);
-            cmd.ExecuteNonQuery();
-        }
-
-        private static void MapearParametros(SqlCommand cmd, string claveEmpresa, int idEmpleado, RuepEmpleado emp)
-        {
-            var cfdi = emp.cfdi ?? new RuepCFDI();
-            var dp = emp.datos_personales ?? new RuepDatosPersonales();
-
-            string correo = !string.IsNullOrWhiteSpace(cfdi.correo_empresarial) ? cfdi.correo_empresarial : cfdi.correo_personal ?? "";
-
-            cmd.Parameters.AddWithValue("@idNomina", idEmpleado);
-            cmd.Parameters.AddWithValue("@empresa", claveEmpresa);
-            cmd.Parameters.AddWithValue("@rfc", emp.rfc ?? "");
-            cmd.Parameters.AddWithValue("@curp", cfdi.curp ?? "");
-            cmd.Parameters.AddWithValue("@nombre", emp.nombre ?? "");
-            cmd.Parameters.AddWithValue("@apellidoP", emp.apellido_paterno ?? "");
-            cmd.Parameters.AddWithValue("@apellidoM", emp.apellido_materno ?? "");
-            cmd.Parameters.AddWithValue("@falta", emp.fecha_alta ?? "");
-            cmd.Parameters.AddWithValue("@tipoVialidad", "");
-            cmd.Parameters.AddWithValue("@nombreDeVialidad", cfdi.direccion ?? "");
-            cmd.Parameters.AddWithValue("@numeroExterior", cfdi.no_exterior ?? "");
-            cmd.Parameters.AddWithValue("@numeroInterior", cfdi.no_interior ?? "");
-            cmd.Parameters.AddWithValue("@nombreColonia", cfdi.colonia ?? "");
-            cmd.Parameters.AddWithValue("@entidadFederativa", cfdi.estado ?? "");
-            cmd.Parameters.AddWithValue("@nombreMunicipio", cfdi.delegacion ?? "");
-            cmd.Parameters.AddWithValue("@cp", cfdi.cp ?? "");
-            cmd.Parameters.AddWithValue("@estadoDomicilio", cfdi.estado_domicilio ?? "");
-            cmd.Parameters.AddWithValue("@ladaTel", dp.lada ?? "");
-            cmd.Parameters.AddWithValue("@numeroTel", dp.telefono_movil ?? "");
-            cmd.Parameters.AddWithValue("@correoElectronico", correo);
-            cmd.Parameters.AddWithValue("@actividadEconomica", dp.actividad_economica ?? "");
-            cmd.Parameters.AddWithValue("@regimen", dp.regimen_fiscal ?? "");
-            cmd.Parameters.AddWithValue("@link", cfdi.link_sat ?? "");
-        }
+        // ── Helpers privados ──────────────────────────────────────────────      
 
         private static DataTable ConsultarBD(string empresa)
         {
@@ -224,15 +236,141 @@ namespace Nomina_2026_NET8
             return dt;
         }
 
-        private static bool ActualizarCampos(RuepEmpleado emp, DataRow fila, string ahora, SyncResult result)
+        private static string NormalizarClaveConsulta(string valor)
         {
-            string BD(string col) => fila.Table.Columns.Contains(col) && fila[col] != DBNull.Value ? fila[col].ToString().Trim().Replace("N/A", "").Trim() : "";
+            string resultado = new string((valor ?? "").Where(c => !char.IsWhiteSpace(c)).ToArray()).ToUpperInvariant();
+            return resultado == "-" ? "" : resultado;
+        }
 
+        internal static ResultadoConsultaPersonalBD ConsultarNuevosEmpleados(string claveEmpresa, int idEmpresa, IReadOnlyCollection<EmpleadoCompleto> personalLocal)
+        {
+            var resultado = new ResultadoConsultaPersonalBD();
+
+            claveEmpresa = (claveEmpresa ?? "").Trim();
+
+            if (!ClavesEmpresa.TryGetValue(claveEmpresa, out int empresaEsperada) || empresaEsperada != idEmpresa)
+            {
+                throw new InvalidOperationException("La clave de BD no corresponde a la empresa.");
+            }
+
+            // Conservar la exclusión existente.
+            if (claveEmpresa.Equals("GEOAMBIENTE", StringComparison.OrdinalIgnoreCase))
+            {
+                return resultado;
+            }
+
+            // Únicamente SELECT.
+            DataTable tabla = ConsultarBD(claveEmpresa);
+
+            var filas = tabla.Rows.Cast<DataRow>().ToList();
+            var idsLocales = personalLocal.Select(e => e.Id).ToHashSet();
+
+            // Detectar identificadores repetidos en BD.
+            var rfcRepetidos = filas.Select(f => NormalizarClaveConsulta(ObtenerDatoBD(f, "rfc"))).Where(v => v.Length > 0).GroupBy(v => v).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+            var curpRepetidas = filas.Select(f => NormalizarClaveConsulta(ObtenerDatoBD(f, "curp"))).Where(v => v.Length > 0).GroupBy(v => v).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+
+            string ahora = DateTime.Now.ToString("dd/MM/yyyy");
+
+            foreach (var grupo in filas.GroupBy(f => (int)f["idNomina"]).OrderBy(g => g.Key))
+            {
+                int id = grupo.Key;
+
+                if (id <= 0)
+                {
+                    resultado.Observaciones.Add($"ID {id}: identificador de nómina inválido.");
+                    continue;
+                }
+
+                // No recuperar empleados que ya existen.
+                if (idsLocales.Contains(id))
+                    continue;
+
+                if (grupo.Count() != 1)
+                {
+                    resultado.Observaciones.Add($"ID {id}: existen varios registros con el mismo ID de nómina en BD.");
+                    continue;
+                }
+
+                DataRow fila = grupo.Single();
+                RuepEmpleado registro = CrearDesdeDB(id, fila, ahora);
+
+                if (string.IsNullOrWhiteSpace(registro.nombre))
+                {
+                    resultado.Observaciones.Add($"ID {id}: no tiene nombre registrado.");
+                    continue;
+                }
+
+                string rfc = NormalizarClaveConsulta(registro.rfc);
+                string curp = NormalizarClaveConsulta(registro.cfdi?.curp);
+
+                if (rfcRepetidos.Contains(rfc) || curpRepetidas.Contains(curp))
+                {
+                    resultado.Observaciones.Add($"ID {id}: existe un RFC o CURP repetido en BD.");
+                    continue;
+                }
+
+                var candidato = new EmpleadoCompleto
+                {
+                    Id = id,
+                    RFC = registro.rfc ?? "",
+                    CURP = registro.cfdi?.curp ?? "",
+                    NSS = registro.imss ?? ""
+                };
+
+                var duplicados = RuepService.BuscarDuplicadosIdentidad(personalLocal, candidato);
+
+                if (duplicados.Count > 0)
+                {
+                    resultado.Observaciones.Add($"ID {id}: no se puede incorporar.\n" + string.Join(Environment.NewLine, duplicados));
+                    continue;
+                }
+
+                DateTime? fechaReferencia = fila.Table.Columns.Contains("fecha") && fila["fecha"] is DateTime fechaBD ? fechaBD.Date : null;
+
+                resultado.Empleados.Add(new EmpleadoPendienteBD
+                {
+                    Registro = registro,
+                    FechaReferenciaBD = fechaReferencia
+                });
+            }
+
+            return resultado;
+        }
+
+        private static string ObtenerDatoBD(DataRow fila, string columna)
+        {
+            if (fila == null || !fila.Table.Columns.Contains(columna) || fila[columna] == DBNull.Value)
+            {
+                return "";
+            }
+
+            string valor = fila[columna].ToString()?.Trim() ?? "";
+
+            if (valor.Equals("N/A", StringComparison.OrdinalIgnoreCase))
+            {
+                return "";
+            }
+
+            return valor;
+        }
+
+        private static bool DatosCompatibles(string local, string remoto)
+        {
+            local = (local ?? "").Trim();
+            remoto = (remoto ?? "").Trim();
+
+            return local.Length == 0 || remoto.Length == 0 || string.Equals(local, remoto, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool ActualizarCampos(RuepEmpleado emp, DataRow fila, string ahora, SyncResult result, string claveEmpresa)
+        {
+            string BD(string columna) => ObtenerDatoBD(fila, columna);
+
+            JObject estadoAnterior = JObject.FromObject(emp);
             emp.cfdi ??= new RuepCFDI();
             emp.datos_personales ??= new RuepDatosPersonales();
 
-            string nombreEmpleado = $"{emp.apellido_paterno} {emp.apellido_materno} {emp.nombre}";
-            string snap = SnapShot(emp);
+            string nombreEmpleado = $"{emp.apellido_paterno} {emp.apellido_materno} {emp.nombre}";            
 
             // ─────────────────────────────────────────────
             // DATOS DE IDENTIDAD
@@ -259,19 +397,6 @@ namespace Nomina_2026_NET8
             }
 
             // ─────────────────────────────────────────────
-            // FECHA ALTA
-            // ─────────────────────────────────────────────
-
-            string fechaStr = "";
-
-            if (fila.Table.Columns.Contains("falta") && fila["falta"] != DBNull.Value && DateTime.TryParse(fila["falta"].ToString(), out DateTime fechaBD))
-            {
-                fechaStr = fechaBD.ToString("dd/MM/yyyy");
-            }
-
-            emp.fecha_alta = ResolverCampo(emp.fecha_alta, fechaStr, result.Discrepancias, nombreEmpleado, "Fecha Alta");
-
-            // ─────────────────────────────────────────────
             // DOMICILIO
             // ─────────────────────────────────────────────
 
@@ -279,11 +404,26 @@ namespace Nomina_2026_NET8
             string nvialBD = BD("nombreDeVialidad");
             string dirBD = string.Join(" ", new[] { tipoBD, nvialBD }.Where(s => !string.IsNullOrWhiteSpace(s)));
 
-            emp.cfdi.direccion = ResolverCampo(emp.cfdi.direccion, dirBD, result.Discrepancias, nombreEmpleado, "Dirección");
+            bool domicilioCompatible = DatosCompatibles(emp.cfdi.direccion, dirBD) && DatosCompatibles(emp.cfdi.tipo_vialidad, tipoBD) && DatosCompatibles(emp.cfdi.nombre_vialidad, nvialBD);
+
+            if (domicilioCompatible)
+            {
+                emp.cfdi.tipo_vialidad = ResolverCampo(emp.cfdi.tipo_vialidad, tipoBD, result.Discrepancias, nombreEmpleado, "Tipo de vialidad");
+                emp.cfdi.nombre_vialidad = ResolverCampo(emp.cfdi.nombre_vialidad, nvialBD, result.Discrepancias, nombreEmpleado, "Nombre de vialidad");
+
+                string direccionCompleta = string.Join(" ", new[] { emp.cfdi.tipo_vialidad, emp.cfdi.nombre_vialidad }.Where(s => !string.IsNullOrWhiteSpace(s)));
+
+                emp.cfdi.direccion = ResolverCampo(emp.cfdi.direccion, direccionCompleta, result.Discrepancias, nombreEmpleado, "Dirección");
+            }
+            else
+            {
+                result.Discrepancias.Add($"ID {emp.idEmpleado}: diferencia en la vialidad.\n" + $"RUEP: {emp.cfdi.direccion}\n" + $"BD: {dirBD}\n Se conservó la información local.");
+            }
             emp.cfdi.no_exterior = ResolverCampo(emp.cfdi.no_exterior, BD("numeroExterior"), result.Discrepancias, nombreEmpleado, "Número Exterior");
             emp.cfdi.no_interior = ResolverCampo(emp.cfdi.no_interior, BD("numeroInterior"), result.Discrepancias, nombreEmpleado, "Número Interior");
             emp.cfdi.colonia = ResolverCampo(emp.cfdi.colonia, BD("nombreColonia"), result.Discrepancias, nombreEmpleado, "Colonia");
             emp.cfdi.estado = ResolverCampo(emp.cfdi.estado, BD("entidadFederativa"), result.Discrepancias, nombreEmpleado, "Estado");
+            emp.cfdi.ciudad = ResolverCampo(emp.cfdi.ciudad, BD("nombreLocalidad"), result.Discrepancias, nombreEmpleado, "Localidad");
             emp.cfdi.delegacion = ResolverCampo(emp.cfdi.delegacion, BD("nombreMunicipio"), result.Discrepancias, nombreEmpleado, "Municipio");
             emp.cfdi.cp = ResolverCampo(emp.cfdi.cp, BD("cp"), result.Discrepancias, nombreEmpleado, "Código Postal");
 
@@ -306,13 +446,23 @@ namespace Nomina_2026_NET8
 
             if (!string.IsNullOrWhiteSpace(correo))
             {
-                if (correo.Contains("@grupo-sacmag.com.mx", StringComparison.OrdinalIgnoreCase))
+                string correoActual = emp.cfdi.correo_empresarial?.Trim() ?? "";
+
+                bool sugerenciaCompatible = correoActual.EndsWith("@") && correo.StartsWith(correoActual, StringComparison.OrdinalIgnoreCase);
+                bool formatoValido = System.Text.RegularExpressions.Regex.IsMatch(correo, @"^[^@\s]+@[^@\s]+\.[^@\s]+$");
+
+                if (sugerenciaCompatible && formatoValido)
                 {
-                    emp.cfdi.correo_empresarial = ResolverCampo(emp.cfdi.correo_empresarial, correo, result.Discrepancias, nombreEmpleado, "Correo Empresarial");
+                    emp.cfdi.correo_empresarial = correo;
                 }
                 else
                 {
-                    emp.cfdi.correo_personal = ResolverCampo(emp.cfdi.correo_personal, correo, result.Discrepancias, nombreEmpleado, "Correo Personal");
+                    emp.cfdi.correo_empresarial = ResolverCampo(emp.cfdi.correo_empresarial, correo, result.Discrepancias, nombreEmpleado, "Correo empresarial");
+                }
+
+                if (!formatoValido)
+                {
+                    result.Discrepancias.Add($"ID {emp.idEmpleado}: el correo empresarial procedente de BD presenta un formato posiblemente incorrecto.");
                 }
             }
 
@@ -331,7 +481,7 @@ namespace Nomina_2026_NET8
             // DETECCIÓN DE CAMBIOS
             // ─────────────────────────────────────────────
 
-            bool cambio = SnapShot(emp) != snap;
+            bool cambio = !JToken.DeepEquals(estadoAnterior, JObject.FromObject(emp));
 
             if (cambio)
             {
@@ -344,18 +494,12 @@ namespace Nomina_2026_NET8
 
         private static RuepEmpleado CrearDesdeDB(int id, DataRow fila, string ahora)
         {
-            string BD(string col) => fila.Table.Columns.Contains(col) && fila[col] != DBNull.Value ? fila[col].ToString().Trim().Replace("N/A", "").Trim() : "";
+            string BD(string columna) => ObtenerDatoBD(fila, columna);
 
             string correo = BD("correoElectronico");
             string tipoBD = BD("tipoVialidad");
             string nvialBD = BD("nombreDeVialidad");
-            string dirBD = string.Join(" ", new[] { tipoBD, nvialBD }.Where(s => !string.IsNullOrWhiteSpace(s)));
-
-            string fechaAltaBD = "";
-            if (fila.Table.Columns.Contains("falta") && fila["falta"] != DBNull.Value && DateTime.TryParse(fila["falta"].ToString(), out DateTime fechaBD))
-                fechaAltaBD = fechaBD.ToString("dd/MM/yyyy");
-
-            bool esEmpresarial = correo.Contains("@grupo-sacmag.com.mx", StringComparison.OrdinalIgnoreCase);
+            string dirBD = string.Join(" ", new[] { tipoBD, nvialBD }.Where(s => !string.IsNullOrWhiteSpace(s)));                       
 
             return new RuepEmpleado
             {
@@ -365,26 +509,29 @@ namespace Nomina_2026_NET8
                 apellido_materno = BD("apellidoM"),
                 rfc = BD("rfc"),
                 imss = "",
-                fecha_alta = fechaAltaBD,
+                fecha_alta = "",
                 fecha_baja = "",
                 ingresos = new RuepIngresos(),
                 cfdi = new RuepCFDI
                 {
                     curp = BD("curp"),
                     direccion = dirBD,
+                    tipo_vialidad = tipoBD,
+                    nombre_vialidad = nvialBD,
+                    ciudad = BD("nombreLocalidad"),
                     no_exterior = BD("numeroExterior"),
                     no_interior = BD("numeroInterior"),
                     colonia = BD("nombreColonia"),
                     estado = BD("entidadFederativa"),
                     delegacion = BD("nombreMunicipio"),
                     cp = BD("cp"),
-                    correo_empresarial = esEmpresarial ? correo : "",
-                    correo_personal = !esEmpresarial ? correo : "",
+                    correo_empresarial = correo,
+                    correo_personal = "",
                     estado_domicilio = BD("estadoDomicilio"),
                     estado_cont_domicilio = BD("estadoContDomicilio"),
                     referencias = string.Join(" / ", new[] { BD("entreCalle"), BD("yCalle") }.Where(s => !string.IsNullOrWhiteSpace(s))),
                     link_sat = BD("link"),
-                    correo_empresa_predeterminado = true,
+                    correo_empresa_predeterminado = false,
                 },
                 datos_personales = new RuepDatosPersonales
                 {
@@ -394,8 +541,53 @@ namespace Nomina_2026_NET8
                     regimen_fiscal = BD("regimen"),
                 },
                 fecha_ultima_mod = ahora,
-                modificado_por = "Sincronización BD (Alta automática)",
+                modificado_por = "Sincronización BD",
             };
+        }
+
+        private static string NormalizarIdentidad(string valor)
+        {
+            string texto = (valor ?? "").Trim().ToUpperInvariant();
+
+            if (texto == "N/A" || texto == "NULL" || texto.Trim('0').Length == 0)
+            {
+                return "";
+            }
+
+            return texto;
+        }
+
+        private static string NormalizarRFC(string valor)
+        {
+            string rfc = NormalizarIdentidad(valor);
+
+            if (rfc == "XAXX010101000" ||
+                rfc == "XEXX010101000")
+            {
+                return "";
+            }
+
+            return rfc;
+        }
+
+        private static bool CoincideIdentidad(string valor1, string valor2)
+        {
+            return !string.IsNullOrWhiteSpace(valor1) && !string.IsNullOrWhiteSpace(valor2) && string.Equals(valor1, valor2, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IdentidadCompatible(RuepEmpleado empleado, DataRow fila)
+        {
+            string rfcRuep = NormalizarRFC(empleado.rfc);
+            string curpRuep = NormalizarIdentidad(empleado.cfdi?.curp);
+            string rfcBD = NormalizarRFC(fila["rfc"]?.ToString());
+            string curpBD = NormalizarIdentidad(fila["curp"]?.ToString());
+            bool coincideRFC = CoincideIdentidad(rfcRuep, rfcBD);
+            bool coincideCURP = CoincideIdentidad(curpRuep, curpBD);
+            bool conflictoRFC = rfcRuep.Length > 0 && rfcBD.Length > 0 && !coincideRFC;
+            bool curpIncompletaCompatible = coincideRFC && curpRuep.Length > 0 && curpRuep.Length < curpBD.Length && curpBD.StartsWith(curpRuep, StringComparison.OrdinalIgnoreCase);
+            bool conflictoCURP = curpRuep.Length > 0 && curpBD.Length > 0 && !coincideCURP && !curpIncompletaCompatible;
+
+            return !conflictoRFC && !conflictoCURP && (coincideRFC || coincideCURP);
         }
 
         private static string CrearKey(string rfc, string curp)
@@ -404,73 +596,174 @@ namespace Nomina_2026_NET8
                 $"{rfc?.Trim().ToUpperInvariant()}|" + $"{curp?.Trim().ToUpperInvariant()}";
         }
 
-        private static SyncResult SincronizarPorRFC(RuepRoot root, DataTable dt, string rutaRUEP)
-        {            
-            var result = new SyncResult();
+        private static SyncResult SincronizarPorRFC(RuepRoot root, DataTable dt, JObject documento)
+        {
+            RuepService.ValidarIdentificadores(root);
+
+            var result = new SyncResult
+            {
+                SinCambios = root.personal.Count
+            };
+
             string ahora = DateTime.Now.ToString("dd/MM/yyyy HH:mm");
 
-            var dictBD = dt.AsEnumerable().GroupBy(r => CrearKey(r["rfc"]?.ToString(), r["curp"]?.ToString())).ToDictionary(g => g.Key, g => g.First());
-
-            foreach (var emp in root.personal)
+            if (documento["personal"] is not JArray personalJson)
             {
-                DataRow fila = dt.AsEnumerable().FirstOrDefault(r => string.Equals((r["rfc"]?.ToString() ?? "").Trim(), (emp.rfc ?? "").Trim(), StringComparison.OrdinalIgnoreCase));
+                throw new InvalidDataException("RUEP.dat no contiene el arreglo personal.");
+            }
 
-                if (fila == null)
+            var empleadosPorId = root.personal.ToDictionary(e => e.idEmpleado);
+            var registrosJson = personalJson.OfType<JObject>().ToDictionary(e => (int)e["idEmpleado"]);
+            var filasValidas = new List<(int Id, DataRow Fila)>();
+
+            // Validar IDs procedentes de SQL Server.
+            foreach (DataRow fila in dt.Rows)
+            {
+                if (!int.TryParse(fila["idNomina"]?.ToString(), out int id) || id <= 0)
                 {
-                    result.SinCambios++;
+                    result.Discrepancias.Add("Existe un registro en BD con ID de nómina inválido.");
+                    continue;
+                }
+                filasValidas.Add((id, fila));
+            }
+
+            var grupos = filasValidas.GroupBy(x => x.Id).OrderBy(g => g.Key);
+
+            foreach (var grupo in grupos)
+            {
+                int id = grupo.Key;
+
+                // Nunca elegir arbitrariamente un duplicado.
+                if (grupo.Count() != 1)
+                {
+                    result.Discrepancias.Add($"ID {id}: existen {grupo.Count()} registros en BD.");
                     continue;
                 }
 
-                if (ActualizarCampos(emp, fila, ahora, result))
-                    result.Actualizados++;
-                else 
-                    result.SinCambios++;
-            }
+                DataRow fila = grupo.Single().Fila;
 
-            var keysRuep = new HashSet<string>(root.personal.Select(e => CrearKey(e.rfc, e.cfdi?.curp)));
+                string rfcBD = NormalizarRFC(fila["rfc"]?.ToString());
+                string curpBD = NormalizarIdentidad(fila["curp"]?.ToString());
 
-            foreach (var item in dictBD)
-            {
-                if (keysRuep.Contains(item.Key))
+                // Revisar identidades asignadas a otros IDs en BD.
+                bool identidadDuplicadaBD = filasValidas.Any(x => x.Id != id && (CoincideIdentidad(NormalizarRFC(x.Fila["rfc"]?.ToString()), rfcBD) ||
+                CoincideIdentidad(NormalizarIdentidad(x.Fila["curp"]?.ToString()), curpBD)));
+
+                if (identidadDuplicadaBD)
+                {
+                    result.Discrepancias.Add($"ID {id}: RFC o CURP asociado a otro ID en BD.");
                     continue;
+                }
 
-                int idNomina = Convert.ToInt32(item.Value["idNomina"]);
-                root.personal.Add(CrearDesdeDB(idNomina, item.Value, ahora));
-                result.Nuevos++;
+                // Revisar identidades asignadas a otros IDs en RUEP.
+                bool identidadDuplicadaRuep = root.personal.Any(e => e.idEmpleado != id && (CoincideIdentidad(NormalizarRFC(e.rfc), rfcBD) || CoincideIdentidad(NormalizarIdentidad(e.cfdi?.curp), curpBD)));
+
+                if (identidadDuplicadaRuep)
+                {
+                    result.Discrepancias.Add(
+                        $"ID {id}: RFC o CURP asociado a otro empleado en RUEP.");
+
+                    continue;
+                }
+
+                // =========================================
+                // EMPLEADO EXISTENTE
+                // =========================================
+
+                if (empleadosPorId.TryGetValue(id, out RuepEmpleado empleado))
+                {
+                    if (!IdentidadCompatible(empleado, fila))
+                    {
+                        result.Discrepancias.Add($"ID {id}: la identidad de BD no coincide con RUEP.");
+
+                        continue;
+                    }
+
+                    JObject antes = JObject.FromObject(empleado);
+
+                    ActualizarCampos(empleado, fila, ahora, result, root.clave_empresa);
+
+                    JObject despues = JObject.FromObject(empleado);
+
+                    if (!JToken.DeepEquals(antes, despues))
+                    {
+                        empleado.fecha_ultima_mod = ahora;
+                        empleado.modificado_por = "Sincronización BD";
+
+                        despues = JObject.FromObject(empleado);
+
+                        RuepService.AplicarDiferencias(antes, despues, registrosJson[id]);
+
+                        result.Actualizados++;
+                        result.SinCambios--;
+                    }
+
+                    continue;
+                }
+
+                string nombreBD = string.Join(" ", new[] { ObtenerDatoBD(fila, "apellidoP"), ObtenerDatoBD(fila, "apellidoM"), ObtenerDatoBD(fila, "nombre") }.Where(s => !string.IsNullOrWhiteSpace(s)));
+                string fechaReferencia = fila.Table.Columns.Contains("fecha") && fila["fecha"] is DateTime fechaBD ? fechaBD.ToString("dd/MM/yyyy") : "No disponible";
+
+                result.PendientesAlta++;
+                result.Discrepancias.Add($"ID {id} - {nombreBD}\nEmpleado localizado en BD sin expediente laboral.\n" +$"Fecha registrada en BD: {fechaReferencia}\nPendiente de confirmar fecha de ingreso laboral.");
             }
 
-            if (result.HuboCambios)
-            {
-                root.personal = root.personal.OrderBy(p => p.idEmpleado).ToList();
-
-                CryptoService.SaveEncrypted(rutaRUEP, root, true);
-            }
-
-            if (result.Nuevos > 0 || result.Actualizados > 0)
-            {
-                root.personal = root.personal.OrderBy(p => p.idEmpleado).ToList();
-                CryptoService.SaveEncrypted(rutaRUEP, root, true);
-            }
+            RuepService.ValidarIdentificadores(root);
 
             return result;
         }
 
-        private static string ResolverCampo(string ruepVal, string bdVal, List<string> discrepancias, string empleado, string campo)
+        private static JObject CrearRegistroBDV9(RuepEmpleado empleado)
         {
-            ruepVal = (ruepVal ?? "").Trim();
-            bdVal = (bdVal ?? "").Trim();
+            JObject modelo = JObject.FromObject(empleado);
+            var registro = new JObject();
 
-            if (string.IsNullOrWhiteSpace(ruepVal))
-                return bdVal;
-
-            if (string.IsNullOrWhiteSpace(bdVal))
-                return ruepVal;
-
-            if (!string.Equals(ruepVal, bdVal, StringComparison.OrdinalIgnoreCase))
+            string[] camposV9 =
             {
-                discrepancias.Add($"{empleado} | {campo}" + Environment.NewLine + $"RUEP: {ruepVal}" + Environment.NewLine + $"BD: {bdVal}");
+                "idEmpleado",
+                "nombre",
+                "apellido_paterno",
+                "apellido_materno",
+                "rfc",
+                "nss_imss",
+                "fecha_alta",
+                "fecha_baja",
+                "ingresos",
+                "cfdi",
+                "datos_personales",
+                "historial_laboral",
+                "fecha_ultima_mod",
+                "modificado_por"
+            };
+
+            foreach (string campo in camposV9)
+            {
+                registro[campo] = modelo[campo]?.DeepClone() ?? JValue.CreateNull();
             }
 
+            return registro;
+        }
+
+        private static string ResolverCampo(string ruepVal, string bdVal, List<string> discrepancias, string empleado, string campo)
+        {
+            string local = (ruepVal ?? "").Trim();
+            string remoto = (bdVal ?? "").Trim();
+
+            // BD no aporta información.
+            if (string.IsNullOrWhiteSpace(remoto) || remoto.Equals("N/A", StringComparison.OrdinalIgnoreCase))
+            {
+                return ruepVal;
+            }
+
+            // Completar únicamente información pendiente.
+            if (string.IsNullOrWhiteSpace(local))
+                return remoto;
+
+            // Conservar la información local.
+            if (!string.Equals(local, remoto, StringComparison.OrdinalIgnoreCase))
+            {
+                discrepancias.Add($"{empleado} | {campo}\n" + $"RUEP: {local}\n" + $"BD: {remoto}");
+            }
             return ruepVal;
         }
 

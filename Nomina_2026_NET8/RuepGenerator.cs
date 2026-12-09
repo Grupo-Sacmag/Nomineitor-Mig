@@ -317,6 +317,10 @@ namespace Nomina_2026_NET8
                         ["no_exterior"] = "",
                         ["no_interior"] = "",
                         ["tipo_vialidad"] = "",
+                        ["nombre_vialidad"] = "",
+                        ["estado_domicilio"] = "",
+                        ["estado_cont_domicilio"] = "",
+                        ["link_sat"] = "",
 
                         ["correo_empresarial"] = correoEmpresarial ? correo : "",
                         ["correo_personal"] = correoEmpresarial ? "" : correo,
@@ -378,7 +382,12 @@ namespace Nomina_2026_NET8
                     throw new InvalidDataException("La verificación del RUEP V9 falló.");
                 }
 
-                // File.Move sin overwrite impide sustituir accidentalmente un expediente existente.
+                // Validar el expediente antes de publicarlo.
+                var modeloV9 = verificado.ToObject<RuepRoot>();
+
+                RuepService.ValidarIdentificadores(modeloV9);
+
+                // No sobrescribir un RUEP existente.
                 File.Move(temporal, destino);
             }
             finally

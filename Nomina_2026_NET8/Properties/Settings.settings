@@ -9,7 +9,7 @@
       <Value Profile="(Default)" />
     </Setting>
     <Setting Name="MostrarFiltroArchivos" Type="System.String" Scope="User">
-      <Value Profile="(Default)">*.NOM</Value>
+      <Value Profile="(Default)">*.JSON</Value>
     </Setting>
     <Setting Name="AesKey" Type="System.String" Scope="User">
       <Value Profile="(Default)">ryOnOCufik8ErhIKsR13Gr3nx01QsRHa3QzFWyFsLm0=</Value>

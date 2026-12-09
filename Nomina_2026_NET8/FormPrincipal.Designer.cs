@@ -189,7 +189,7 @@ namespace NOMINA_2025
             // 
             tsFiltrarArchivos.DropDownItems.AddRange(new ToolStripItem[] { tsMostrarJSON, tsMostrarNOM });
             tsFiltrarArchivos.Name = "tsFiltrarArchivos";
-            tsFiltrarArchivos.Size = new Size(180, 22);
+            tsFiltrarArchivos.Size = new Size(153, 22);
             tsFiltrarArchivos.Text = "Filtrar Archivos";
             // 
             // tsMostrarJSON
@@ -502,7 +502,7 @@ namespace NOMINA_2025
             // 
             AutoScaleDimensions = new SizeF(7F, 15F);
             AutoScaleMode = AutoScaleMode.Font;
-            ClientSize = new Size(762, 629);
+            ClientSize = new Size(762, 639);
             Controls.Add(panel1);
             Controls.Add(label5);
             Controls.Add(listBoxArchivos);

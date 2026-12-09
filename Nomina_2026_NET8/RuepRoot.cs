@@ -130,7 +130,27 @@ namespace Nomina_2026_NET8
         /// <summary>Distribución por obra migrada desde maestro.dno. Solo informativo.</summary>
         public List<RuepObra> obras { get; set; } = new();
         public List<RuepPeriodoLaboral> historial_laboral { get; set; } = new();
+
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public RuepAntiguedadReconocida antiguedad_reconocida { get; set; }
         public string fecha_ultima_mod { get; set; }
+        public string modificado_por { get; set; }
+    }
+
+    public class RuepAntiguedadReconocida
+    {
+        public string modo { get; set; }
+
+        public int idPeriodo { get; set; }
+
+        public string fecha_corte { get; set; }
+
+        public int? dias_reconocidos { get; set; }
+
+        public string motivo { get; set; }
+
+        public string fecha_modificacion { get; set; }
+
         public string modificado_por { get; set; }
     }
 

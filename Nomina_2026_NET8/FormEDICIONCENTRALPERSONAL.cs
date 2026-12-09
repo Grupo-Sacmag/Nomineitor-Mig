@@ -1,17 +1,21 @@
 ﻿using Nomina_2026_NET8;
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
+using System.Drawing;
+using System.Threading.Tasks;
 
 namespace NOMINA_2025
 {
     public partial class FormEDICIONCENTRALPERSONAL : Form
     {
+        private bool _consultandoBD;
+        private RuepEmpleado _altaDesdeBD;
+
         // ── Márgenes de fecha ─────────────────────────────────────────────
         private static readonly TimeSpan MARGEN_FECHA_INGRESO = TimeSpan.FromDays(45);
         private static readonly TimeSpan MARGEN_FECHA_BAJA = TimeSpan.FromDays(45);
@@ -26,6 +30,11 @@ namespace NOMINA_2025
         private int? _idEmpleadoAntesDeCaptura;
         private bool _correoEmpresaPreferidoOriginal;
 
+        private const int DECIMALES_CAPTURA_INGRESO = 2;
+        private const decimal MAXIMO_INGRESO_CAPTURA = 922337203685477.58m;
+        private bool _corrigiendoIngreso;
+        private readonly Dictionary<TextBox, string> _ultimoTextoIngreso = new();
+
         private bool _mostrarConBaja = false;
         private bool _mostrarSinBaja = true;
         private EstadoUI _estadoActual;
@@ -35,9 +44,13 @@ namespace NOMINA_2025
 
         // ── Flags de control ─────────────────────────────────────────────
         private bool _autogenerando = false;
+
+        private string _prefijoRFCAutogenerado = "";
+        private string _prefijoCURPAutogenerado = "";
+
         private bool _recalculando = false;
         private bool _cambiandoCorreo = false;
-        private bool _emailEmpresaAutogenerado = false;
+        private string _correoEmpresaSugerido = "";
         private bool _modoCapturaBaja = false;
         private bool _fechaBajaPendienteConfirmacion = false;
 
@@ -55,19 +68,29 @@ namespace NOMINA_2025
 
         private enum EstadoUI { Lectura, VerCFDI, Edicion }
 
+        private enum OrdenPersonal { Original, NombreAscendente, NombreDescendente, IdAscendente, IdDescendente, MasAntiguos, MasRecientes }
+
+        private OrdenPersonal _ordenPersonal =
+            OrdenPersonal.Original;
+
         public FormEDICIONCENTRALPERSONAL()
         {
             InitializeComponent();
 
-            // Configurar NSS antes de cargar empleados.
-            mskdNSS.Mask = "00000000000";
-            mskdNSS.TextMaskFormat = MaskFormat.ExcludePromptAndLiterals;
+            // Identificadores y datos de contacto sin máscara rígida.
+            foreach (var campo in new[] { mskdRFC, mskdCURP, mskdNSS, mskdTelFijo, mskdTelMovil, mskdBANAMEX })
+            {
+                campo.Mask = "";
+                campo.TextMaskFormat = MaskFormat.ExcludePromptAndLiterals;
+            }
 
-            // Los números exteriores e interiores pueden contener letras, guiones y otros caracteres.
             mskdtxtNoExterior.Mask = "";
             mskdtxtNoInterior.Mask = "";
 
-            FormClosing += FormEDICIONCENTRALPERSONAL_FormClosing;
+            // Validar longitudes al guardar, sin truncar datos.
+            txtCP.MaxLength = 0;
+            txtTelEmpr.MaxLength = 0;
+            txtExt.MaxLength = 0;
         }
 
         private void FormEDICIONCENTRALPERSONAL_Load(object sender, EventArgs e)
@@ -95,11 +118,19 @@ namespace NOMINA_2025
             ConfigurarRangoFechaBaja();
             _modoCapturaBaja = false;
 
-            _personalService = new RuepService(RutaRUEP);
-            InicializarCalculadores();
-
-            _empleados = _personalService.ObtenerTodos();
-            _empleadosFiltrados = new List<EmpleadoCompleto>(_empleados);
+            try
+            {
+                _personalService = new RuepService(RutaRUEP);
+                InicializarCalculadores();
+                _empleados = _personalService.ObtenerTodos();
+                _empleadosFiltrados = new List<EmpleadoCompleto>(_empleados);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("No fue posible cargar el expediente de personal.\n\n" + ex.Message, "Error de lectura RUEP", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Close();
+                return;
+            }
 
             HabilitarCamposPersonales(true);
             InicializarDgvEditPersonal();
@@ -117,6 +148,256 @@ namespace NOMINA_2025
             ConfigurarTabIndex();
             ActualizarEstadoBotonBaja();
             ActualizarEstadoBotonReingreso();
+            MostrarDatosPendientesPersonal();
+        }
+
+        private async Task ConsultarNuevosEmpleadosBD()
+        {
+            if (_consultandoBD || _estadoActual != EstadoUI.Lectura || _personalService?.DatosEmpresa == null)
+            {
+                return;
+            }
+
+            var empresa = _personalService.DatosEmpresa;
+            string clave = empresa.clave_empresa ?? "";
+
+            if (string.IsNullOrWhiteSpace(clave))
+            {
+                MessageBox.Show(this, "La empresa no tiene una clave de BD configurada.", "Consulta de personal", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (clave.Equals("GEOAMBIENTE", StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show(this, "Esta empresa no utiliza la sincronización con BD.", "Consulta de personal", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            // Copia de los datos necesarios para comparar identidades.
+            var personalLocal = _empleados.Select(e => new EmpleadoCompleto
+            {
+                Id = e.Id,
+                Nombre = e.Nombre,
+                ApellidoP = e.ApellidoP,
+                ApellidoM = e.ApellidoM,
+                RFC = e.RFC,
+                CURP = e.CURP,
+                NSS = e.NSS
+            }).ToList();
+
+            int idEmpresa = empresa.idEmpresa;
+
+            ResultadoConsultaPersonalBD resultado = null;
+
+            _consultandoBD = true;
+
+            tsConsultarNuevosBD.Text = "Consultando BD...";
+            tsConsultarNuevosBD.Enabled = false;
+
+            UseWaitCursor = true;
+            Enabled = false;
+
+            try
+            {
+                resultado = await Task.Run(() => BDSyncService.ConsultarNuevosEmpleados(clave, idEmpresa, personalLocal));
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "No fue posible consultar los nuevos empleados.\n\n" + ex.Message, "Consulta de personal", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally
+            {
+                _consultandoBD = false;
+
+                Enabled = true;
+                UseWaitCursor = false;
+
+                tsConsultarNuevosBD.Text = "Consultar nuevos empleados";
+
+                ActualizarEstadoConsultaBD();
+            }
+
+            if (resultado != null)
+            {
+                MostrarConsultaNuevosBD(resultado);
+            }
+        }
+
+        private EmpleadoCompleto CrearModeloAltaBD(RuepEmpleado registro, DateTime fechaAlta)
+        {
+            var cfdi = registro.cfdi;
+            var datos = registro.datos_personales;
+
+            return new EmpleadoCompleto
+            {
+                Id = registro.idEmpleado,
+                Nombre = registro.nombre ?? "",
+                ApellidoP = registro.apellido_paterno ?? "",
+                ApellidoM = registro.apellido_materno ?? "",
+
+                RFC = registro.rfc ?? "",
+                CURP = cfdi?.curp ?? "",
+                NSS = registro.imss ?? "",
+
+                FechaAlta = fechaAlta.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                FechaBaja = "",
+                EstatusLaboral = "ACTIVO",
+
+                SalarioDiario = 0m,
+                Viaticos = 0m,
+                Otras = 0m,
+                SalarioIntegrado = 0m,
+
+                Direccion = cfdi?.direccion ?? "",
+                TipoVialidad = cfdi?.tipo_vialidad ?? "",
+                Colonia = cfdi?.colonia ?? "",
+                Ciudad = cfdi?.ciudad ?? "",
+                Municipio = cfdi?.delegacion ?? "",
+                Estado = cfdi?.estado ?? "",
+                CP = cfdi?.cp ?? "",
+
+                NoExterior = cfdi?.no_exterior ?? "",
+                NoInterior = cfdi?.no_interior ?? "",
+                Referencias = cfdi?.referencias ?? "",
+
+                EstadoDomicilio = cfdi?.estado_domicilio ?? "",
+                EstadoContDomicilio = cfdi?.estado_cont_domicilio ?? "",
+                EmailEmpresa = cfdi?.correo_empresarial ?? "",
+                Email = cfdi?.correo_personal ?? "",
+                CorreoEmpresaPredeterminado = cfdi?.correo_empresa_predeterminado ?? false,
+
+                LADA = datos?.lada ?? "",
+                TelefonoMovil = datos?.telefono_movil ?? "",
+                TelefonoFijo = datos?.telefono_fijo ?? "",
+
+                ActividadEconomica = datos?.actividad_economica ?? "",
+                RegimenFiscal = datos?.regimen_fiscal ?? "",
+                LinkSAT = cfdi?.link_sat ?? "",
+                RiesgoIMSS = _personalService.DatosEmpresa.cfdi_nomina?.riesgo_imss ?? ""
+            };
+        }
+
+        private void PrepararIncorporacionBD(RuepEmpleado registro, DateTime fechaAlta)
+        {
+            if (registro == null || _estadoActual != EstadoUI.Lectura)
+            {
+                return;
+            }
+
+            if (registro.idEmpleado <= 0 || _empleados.Any(e => e.Id == registro.idEmpleado))
+            {
+                MessageBox.Show(this, "El identificador del empleado ya no está disponible.", "Incorporación de personal", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            _idEmpleadoAntesDeCaptura = ObtenerEmpleadoActual()?.Id;
+            _restaurandoVistaEmpleado = true;
+
+            try
+            {
+                ConfigurarRangoHistorico();
+                LimpiarFormulario();
+
+                _altaDesdeBD = registro;
+
+                EmpleadoCompleto modelo = CrearModeloAltaBD(registro, fechaAlta);
+
+                CargarEmpleadoEnControles(modelo);
+
+                // Conservar la LADA recibida como texto.
+                mskdtxtLADATel.Text = modelo.LADA;
+                dtpFechaIngreso.MaxDate = DateTime.Today.AddDays(45);
+
+                _modoCapturaBaja = false;
+                _fechaBajaPendienteConfirmacion = false;
+
+                MostrarCampoFechaBaja(false, false);
+
+                CambiarEstadoUI(EstadoUI.Edicion);
+
+                btnReingresoEmpleado.Visible = false;
+                btnReingresoEmpleado.Enabled = false;
+
+                CaptureOriginalValues();
+            }
+            finally
+            {
+                _restaurandoVistaEmpleado = false;
+            }
+
+            ActualizarAntiguedadEmpleado();
+            ActualizarEstadoBotonBaja();
+
+            RecalcularSDIeISR();
+
+            txtIngresoDiarioNormal.Focus();
+        }
+
+        private void MostrarConsultaNuevosBD(ResultadoConsultaPersonalBD resultado)
+        {
+            if (resultado == null)
+                return;
+
+            using var ventana = new FormConsultaPersonalBD();
+
+            ventana.CargarResultados(resultado);
+
+            if (ventana.ShowDialog(this) != DialogResult.OK || ventana.EmpleadoSeleccionado == null)
+            {
+                return;
+            }
+
+            PrepararIncorporacionBD(ventana.EmpleadoSeleccionado.Registro, ventana.FechaLaboralConfirmada);
+        }
+
+        private void ActualizarEstadoConsultaBD()
+        {
+            tsConsultarNuevosBD.Enabled = !_consultandoBD && _estadoActual == EstadoUI.Lectura && _personalService?.DatosEmpresa != null;
+        }
+
+        private void MostrarDatosPendientesPersonal()
+        {
+            if (_empleados == null)
+                return;
+
+            var empleadosPendientes = new List<string>();
+
+            foreach (var empleado in _empleados.Where(EmpleadoEstaActivo).OrderBy(e => e.Id))
+            {
+                var pendientes = new List<string>();
+
+                if (string.IsNullOrWhiteSpace(empleado.EmailEmpresa))
+                {
+                    pendientes.Add("Correo empresarial pendiente");
+                }
+                else if (!ValidarEmail(empleado.EmailEmpresa))
+                {
+                    pendientes.Add("Correo empresarial incompleto");
+                }
+
+                if (empleado.SalarioDiario <= 0m)
+                {
+                    pendientes.Add("Ingreso diario normal pendiente");
+                }
+
+                if (pendientes.Count == 0)
+                    continue;
+
+                string nombre = $"{empleado.ApellidoP} " + $"{empleado.ApellidoM} " + $"{empleado.Nombre}";
+
+                empleadosPendientes.Add($"ID {empleado.Id} - {nombre.Trim()}\n" + $"    {string.Join(" / ", pendientes)}");
+            }
+
+            if (empleadosPendientes.Count == 0)
+                return;
+
+            DialogResult respuesta = MessageBox.Show(this, $"Se encontraron {empleadosPendientes.Count} empleados activos con información pendiente.\n\nVerifique los ingresos diarios y correos " +
+                "empresariales correspondientes.\n\n¿Desea consultar los empleados?", "Información pendiente del personal", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2);
+
+            if (respuesta == DialogResult.Yes)
+            {
+                FormPrincipal.MostrarDetalleDesplazable(this, "Personal con información pendiente", $"Empleados activos: {empleadosPendientes.Count}", empleadosPendientes);
+            }
         }
 
         // ── Eventos de botones ────────────────────────────────────────────
@@ -202,19 +483,25 @@ namespace NOMINA_2025
                 fechaReingreso = fechaSeleccionada.Value.Date;
             }
 
+            if (!TryLeerFechaLaboral(FechaAltaPeriodoVigente(emp), out DateTime altaAnterior) || !TryLeerFechaLaboral(FechaBajaVigente(emp), out DateTime bajaAnterior) || bajaAnterior.Date < altaAnterior.Date)
+            {
+                MessageBox.Show("El último periodo laboral contiene fechas incorrectas o incompletas.", "Reingreso no aplicable", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (fechaReingreso.Date <= bajaAnterior.Date)
+            {
+                MessageBox.Show("La fecha de reingreso debe ser posterior a la última fecha de baja.\n\n " + $"Última baja: {bajaAnterior:dd/MM/yyyy}", "Fecha de reingreso incorrecta",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             // =====================================================
             // PREGUNTAR SI SE RESPETA LA ANTIGÜEDAD
             // =====================================================
 
-            DialogResult antiguedadRespuesta = MessageBox.Show(
-                "¿Deseas respetar la antigüedad original del empleado?\n\n" +
-                "Sí = conservar antigüedad desde la primera fecha de alta\n" +
-                "No = calcular antigüedad desde la fecha de reingreso\n" +
-                "Cancelar = no realizar reingreso",
-                "Antigüedad del reingreso",
-                MessageBoxButtons.YesNoCancel,
-                MessageBoxIcon.Question,
-                MessageBoxDefaultButton.Button1);
+            DialogResult antiguedadRespuesta = MessageBox.Show("¿Deseas respetar la antigüedad original del empleado?\n\nSí = conservar antigüedad desde la primera fecha de alta\n" +
+                "No = calcular antigüedad desde la fecha de reingreso\nCancelar = no realizar reingreso", "Antigüedad del reingreso", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1);
 
             if (antiguedadRespuesta == DialogResult.Cancel)
                 return;
@@ -225,15 +512,9 @@ namespace NOMINA_2025
             // CONFIRMACIÓN FINAL
             // =====================================================
 
-            DialogResult confirmar = MessageBox.Show(
-                $"Confirma el reingreso:\n\n" +
-                $"Empleado: {nombreCompleto}\n" +
-                $"Fecha de reingreso: {fechaReingreso:dd/MM/yyyy}\n" +
-                $"Respeta antigüedad: {(respetaAntiguedad ? "Sí" : "No")}\n\n" +
-                "La fecha de alta original y la fecha de baja original se conservarán.",
-                "Confirmar reingreso",
-                MessageBoxButtons.OKCancel,
-                MessageBoxIcon.Question);
+            DialogResult confirmar = MessageBox.Show($"Confirma el reingreso:\n\n" + $"Empleado: {nombreCompleto}\n" + $"Fecha de reingreso: {fechaReingreso:dd/MM/yyyy}\n" +
+                $"Respeta antigüedad: {(respetaAntiguedad ? "Sí" : "No")}\n\nLa fecha de alta original y la fecha de baja original se conservarán.", "Confirmar reingreso",
+                MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
 
             if (confirmar != DialogResult.OK)
                 return;
@@ -247,48 +528,35 @@ namespace NOMINA_2025
 
         private void btnGuardarCambios_Click(object sender, EventArgs e)
         {
+            if (_estadoActual != EstadoUI.Edicion)
+                return;
+
             RestaurarLabels();
 
-            if (!ValidarFormulario()) return;
-
-            if (IntentoBorrarDatosGenerales())
+            // Identificar el expediente.
+            if (!int.TryParse(txtIDActual.Text, out int id) || id <= 0)
             {
-                MessageBox.Show("No es posible eliminar los Datos Generales del empleado.\n\nPara dar de baja al empleado, utilice el botón 'Dar de Baja'.",
-                    "Acción no permitida", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
-            if (DatosGeneralesInvalidos())
-            {
-                MessageBox.Show("El Nombre y los Apellidos no pueden eliminarse.", "Datos obligatorios", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
-            if (TodosCamposVacios())
-            {
-                MessageBox.Show("No es posible guardar un registro completamente vacío.", "Registro vacío", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
-            if (!int.TryParse(txtIDActual.Text, out int id))
-            {
-                MessageBox.Show("ID inválido.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("ID de empleado inválido.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
 
             bool esNuevo = !_empleados.Any(x => x.Id == id);
 
-            // Si se eligió una fecha específica de baja, exigir su confirmación antes de guardar.
+            if (_altaDesdeBD != null && (!esNuevo || _altaDesdeBD.idEmpleado != id))
+            {
+                MessageBox.Show(this, "El expediente ya no corresponde al empleado seleccionado desde BD.", "Incorporación de personal", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            // Conservar la confirmación de baja pendiente.
             if (_fechaBajaPendienteConfirmacion && !_modoCapturaBaja)
             {
                 MessageBox.Show("Todavía falta confirmar la fecha de baja.\n\nPresiona nuevamente el botón Dar de Baja para confirmar el movimiento, o pulsa Cancelar.", "Baja pendiente",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
-
                 return;
             }
 
-            // No generar un nuevo guardado ni actualizar
-            // auditoría cuando no hubo cambios reales.
+            // No guardar si no existen modificaciones.
             if (!esNuevo && !HayCambiosPendientes())
             {
                 CambiarEstadoUI(EstadoUI.Lectura);
@@ -296,49 +564,51 @@ namespace NOMINA_2025
                 return;
             }
 
-            if (esNuevo)
+            // Validaciones obligatorias.
+            if (!ValidarFormulario(esNuevo))
+                return;
+
+            // Impedir identificadores duplicados.
+            var duplicados = ValidarDuplicados(id, esNuevo);
+
+            if (duplicados.Count > 0)
             {
-                var faltantesAlta = ValidarRequeridosAlta();
-                if (faltantesAlta.Count > 0)
-                {
-                    MostrarErroresEnLabels(faltantesAlta);
-                    MessageBox.Show("No se puede dar de alta. Faltan datos indispensables:\n\n• " + string.Join("\n• ", faltantesAlta),
-                        "Datos obligatorios faltantes", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-
-                var duplicados = ValidarDuplicados(mskdRFC.Text.Trim().ToUpper(), mskdCURP.Text.Trim().ToUpper(), mskdNSS.Text.Trim());
-
-                if (duplicados.Count > 0)
-                {
-                    MessageBox.Show("No se puede dar de alta. Ya existe un empleado con:\n\n• " + string.Join("\n• ", duplicados), "Registro duplicado",
-                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-            }
-
-            // ── Campos informativos (no bloquean) ─────────────────────────────
-            var faltantesInfo = esNuevo ? ObtenerCamposInformativos() : new List<string>();
-
-            if (faltantesInfo.Count > 0)
-            {
-                // Solamente se marcan visualmente.
-                // No se interrumpe la captura ni se solicita confirmación adicional.
-                MostrarAdvertenciasEnLabels(faltantesInfo);
-            }
-
-            // Una sola confirmación final para guardar.
-            if (MessageBox.Show("¿Deseas guardar los cambios realizados?", "Confirmación", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
-            {
+                MessageBox.Show("No es posible guardar el registro. Se encontraron identificadores duplicados:\n\n• " + string.Join("\n• ", duplicados) + "\n\nCorrija los datos antes de continuar.",
+                    "Registro duplicado", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
-            // ── Persistir cambios ──────────────────────────────────────────
+            // Advertencias informativas.
+            var advertencias = ObtenerAdvertenciasCaptura(esNuevo);
+
+            string mensaje;
+            string titulo;
+            MessageBoxIcon icono;
+
+            if (advertencias.Count > 0)
+            {
+                mensaje = "Se encontraron datos posiblemente incorrectos o incompletos:\n\n• " + string.Join("\n• ", advertencias) + "\n\n¿Desea guardar el registro de todas formas?";
+                titulo = "Verificar datos del empleado";
+                icono = MessageBoxIcon.Warning;
+            }
+            else
+            {
+                mensaje = "¿Deseas guardar los cambios realizados?";
+                titulo = "Confirmación";
+                icono = MessageBoxIcon.Question;
+            }
+
+            DialogResult respuesta = MessageBox.Show(mensaje, titulo, MessageBoxButtons.OKCancel, icono, MessageBoxDefaultButton.Button2);
+
+            if (respuesta != DialogResult.OK)
+                return;
+
+            // ── Persistir cambios ──────────────────────────
             var emp = _empleados.FirstOrDefault(x => x.Id == id);
 
             if (emp == null)
             {
-                emp = new EmpleadoCompleto { Id = id };
+                emp = _altaDesdeBD == null ? new EmpleadoCompleto { Id = id } : CrearModeloAltaBD(_altaDesdeBD, dtpFechaIngreso.Value.Date);
                 _empleados.Add(emp);
             }
 
@@ -346,8 +616,8 @@ namespace NOMINA_2025
             {
                 AplicarCambiosAlEmpleado(emp, esNuevo);
 
-                // Primero confirmar la escritura real del expediente.
-                _personalService.GuardarCambios();
+                // El único destino del guardado es RUEP.dat.
+                _personalService.GuardarCambios(_altaDesdeBD);
                 HuboCambios = true;
             }
             catch (Exception ex)
@@ -389,6 +659,9 @@ namespace NOMINA_2025
 
         private void btnCancelarCambios_Click(object sender, EventArgs e)
         {
+            if (_estadoActual != EstadoUI.Edicion)
+                return;
+
             DialogResult respuesta = MessageBox.Show("¿Deseas cancelar la operación actual?\n\nLos cambios no guardados serán descartados.", "Cancelar cambios", MessageBoxButtons.OKCancel,
                 MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
 
@@ -397,43 +670,9 @@ namespace NOMINA_2025
 
             int? idRestaurar = _idEmpleadoAntesDeCaptura;
 
-            // Descartar movimientos preparados.
-            _modoCapturaBaja = false;
-            _fechaBajaPendienteConfirmacion = false;
-
             RestaurarLabels();
             ConfigurarRangoHistorico();
-
-            // Regresar primero a lectura.
-            CambiarEstadoUI(EstadoUI.Lectura);
-
-            // Volver a construir el listado.
-            AplicarFiltros();
-
-            EmpleadoCompleto restaurado = _empleadosFiltrados?.FirstOrDefault(x => x.Id == idRestaurar) ?? _empleadosFiltrados?.FirstOrDefault();
-
-            if (restaurado != null)
-            {
-                SeleccionarEmpleadoEnGrid(restaurado.Id);
-
-                // Recuperar los datos del objeto existente.
-                CargarEmpleadoEnControles(restaurado);
-            }
-            else
-            {
-                // Ningún empleado coincide con el filtro.
-                LimpiarFormulario();
-                txtIDActual.Text = "";
-
-                HabilitarCamposPersonales(true);
-            }
-
-            CaptureOriginalValues();
-
-            _idEmpleadoAntesDeCaptura = null;
-
-            ActualizarEstadoBotonBaja();
-            ActualizarEstadoBotonReingreso();
+            RefrescarExpedienteVisible(idRestaurar);
         }
 
         private void btnMostrarCFDI_Click(object sender, EventArgs e)
@@ -489,6 +728,8 @@ namespace NOMINA_2025
 
             ConfigurarTabIndex();
             CambiarEstadoUI(EstadoUI.Edicion);
+
+            ActualizarAntiguedadEmpleado();
 
             txtNombre?.Focus();
             CaptureOriginalValues();
@@ -578,27 +819,7 @@ namespace NOMINA_2025
         // ── Eventos de grid y búsqueda ────────────────────────────────────
         private void dgvEditPersonal_SelectionChanged(object sender, EventArgs e)
         {
-            if (_restaurandoVistaEmpleado || _estadoActual == EstadoUI.Edicion)
-            {
-                return;
-            }
-
-            if (dgvEditPersonal.SelectedRows.Count == 0) return;
-
-            var row = dgvEditPersonal.SelectedRows[0];
-            if (row.Cells["IdArchivo"].Value == null) return;
-
-            int id = Convert.ToInt32(row.Cells["IdArchivo"].Value);
-            var emp = _empleados.FirstOrDefault(x => x.Id == id);
-            if (emp == null) return;
-
-            CargarEmpleadoEnControles(emp);
-
-            if (_estadoActual != EstadoUI.Edicion)
-                CaptureOriginalValues();
-
-            ActualizarEstadoBotonBaja();
-            ActualizarEstadoBotonReingreso();
+            MostrarExpedienteSeleccionado();
         }
 
         private void txtBuscarPersonal_TextChanged(object sender, EventArgs e) => AplicarFiltros();
@@ -606,37 +827,39 @@ namespace NOMINA_2025
         // ── Eventos de toolbar (ordenamiento / filtros) ───────────────────
         private void tsAscendente_Click(object sender, EventArgs e)
         {
-            _empleadosFiltrados = _empleadosFiltrados.OrderBy(emp => emp.ApellidoP).ThenBy(emp => emp.ApellidoM).ThenBy(emp => emp.Nombre).ToList();
-            CargarDgvDesdeLista(_empleadosFiltrados);
+            _ordenPersonal = OrdenPersonal.NombreAscendente;
+            AplicarFiltros();
         }
 
 
         private void tsDescendente_Click(object sender, EventArgs e)
         {
-            _empleadosFiltrados = _empleadosFiltrados.OrderByDescending(emp => emp.ApellidoP).ThenByDescending(emp => emp.ApellidoM).ThenByDescending(emp => emp.Nombre).ToList();
-            CargarDgvDesdeLista(_empleadosFiltrados);
+            _ordenPersonal = OrdenPersonal.NombreDescendente;
+            AplicarFiltros();
         }
 
         private void tsMenorAMayor_Click(object sender, EventArgs e)
         {
-            _empleadosFiltrados = _empleadosFiltrados.OrderBy(emp => emp.Id).ToList();
-            CargarDgvDesdeLista(_empleadosFiltrados);
+            _ordenPersonal = OrdenPersonal.IdAscendente;
+            AplicarFiltros();
         }
 
         private void tsMayorAMenor_Click(object sender, EventArgs e)
         {
-            _empleadosFiltrados = _empleadosFiltrados.OrderByDescending(emp => emp.Id).ToList();
-            CargarDgvDesdeLista(_empleadosFiltrados);
+            _ordenPersonal = OrdenPersonal.IdDescendente;
+            AplicarFiltros();
         }
 
         private void tsMasAntiguos_Click(object sender, EventArgs e)
         {
-            OrdenarPorAntiguedad(masAntiguosPrimero: true);
+            _ordenPersonal = OrdenPersonal.MasAntiguos;
+            AplicarFiltros();
         }
 
         private void tsMasRecientes_Click(object sender, EventArgs e)
         {
-            OrdenarPorAntiguedad(masAntiguosPrimero: false);
+            _ordenPersonal = OrdenPersonal.MasRecientes;
+            AplicarFiltros();
         }
 
         private void tsMostrarConBaja_Click(object sender, EventArgs e)
@@ -668,12 +891,14 @@ namespace NOMINA_2025
         {
             ConvertirMayusculas(sender, e);
             AutoGenerarClaves();
+            AutoGenerarEmailEmpresa();
         }
 
         private void txtApellidoPaterno_TextChanged(object sender, EventArgs e)
         {
             ConvertirMayusculas(sender, e);
             AutoGenerarClaves();
+            AutoGenerarEmailEmpresa();
         }
 
         private void txtApellidoMaterno_TextChanged(object sender, EventArgs e)
@@ -770,6 +995,25 @@ namespace NOMINA_2025
             return valor.ToString("0.####", CultureInfo.InvariantCulture);
         }
 
+        private void MostrarFechaLaboral(DateTimePicker control, string valor)
+        {
+            control.MinDate = new DateTime(1753, 1, 1);
+            control.MaxDate = new DateTime(9998, 12, 31);
+
+            if (TryLeerFechaLaboral(valor, out DateTime fecha) && fecha >= control.MinDate && fecha <= control.MaxDate)
+            {
+                control.CustomFormat = "dd/MM/yyyy";
+                control.Value = fecha;
+            }
+            else
+            {
+                control.Value = DateTime.Today;
+
+                // No mostrar una fecha que no pertenece al empleado.
+                control.CustomFormat = "'Sin fecha'";
+            }
+        }
+
         // Centraliza la carga de un empleado en los controles del Form. Elimina la duplicación entre dgvEditPersonal_SelectionChanged y otras partes del Form.
         private void CargarEmpleadoEnControles(EmpleadoCompleto emp)
         {
@@ -782,32 +1026,10 @@ namespace NOMINA_2025
             mskdNSS.Text = emp.NSS;
 
             ConfigurarRangoHistorico();
+            MostrarFechaLaboral(dtpFechaIngreso, emp.FechaAlta);
 
-            if (DateTime.TryParseExact(emp.FechaAlta, "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime fa))
-                dtpFechaIngreso.Value = fa;
-
+            ActualizarVisibilidadFechaBaja();
             ActualizarAntiguedadEmpleado();
-
-            string fechaBajaMostrar = FechaBajaVigente(emp);
-
-            if (EmpleadoTieneBaja(emp) && !string.IsNullOrWhiteSpace(fechaBajaMostrar) && DateTime.TryParseExact(fechaBajaMostrar, "dd/MM/yyyy", CultureInfo.InvariantCulture,
-                DateTimeStyles.None, out DateTime fb))
-            {
-                dtpFechaBaja.ShowCheckBox = false;
-                dtpFechaBaja.MinDate = new DateTime(1990, 1, 1);
-                dtpFechaBaja.MaxDate = DateTime.Today.AddDays(45);
-                dtpFechaBaja.Value = fb;
-
-                MostrarCampoFechaBaja(true, false);
-            }
-            else
-            {
-                dtpFechaBaja.ShowCheckBox = false;
-                dtpFechaBaja.Value = DateTime.Today;
-                dtpFechaBaja.Checked = false;
-
-                MostrarCampoFechaBaja(false, false);
-            }
 
             txtIngresoDiarioNormal.Text = FormatearIngreso(emp.SalarioDiario);
             txtViaticosDiarios.Text = FormatearIngreso(emp.Viaticos);
@@ -879,7 +1101,7 @@ namespace NOMINA_2025
         private void AplicarCambiosAlEmpleado(EmpleadoCompleto emp, bool esNuevo)
         {
             string fechaAltaAnterior = emp.FechaAlta ?? "";
-            string fechaAltaNueva = dtpFechaIngreso.Value.ToString("dd/MM/yyyy");
+            string fechaAltaNueva = esNuevo ? dtpFechaIngreso.Value.ToString("dd/MM/yyyy") : fechaAltaAnterior;
 
             ActualizarCampoSiCambio(esNuevo, txtNombre, v => emp.Nombre = v);
             ActualizarCampoSiCambio(esNuevo, txtApellidoPaterno, v => emp.ApellidoP = v);
@@ -927,18 +1149,39 @@ namespace NOMINA_2025
                 emp.EstatusLaboral = string.IsNullOrWhiteSpace(emp.FechaBaja) ? "ACTIVO" : "BAJA";
             }
 
-            decimal salario = ParseCurrencyVB6(txtIngresoDiarioNormal.Text);
-            decimal viaticos = ParseCurrencyVB6(txtViaticosDiarios.Text);
-            decimal otros = ParseCurrencyVB6(txtOtrosDiarios.Text);
+            // Conservar los ingresos originales.
+            decimal salarioAnterior = emp.SalarioDiario;
+            decimal viaticosAnteriores = emp.Viaticos;
+            decimal otrosAnteriores = emp.Otras;
+
+            decimal salario = salarioAnterior;
+            decimal viaticos = viaticosAnteriores;
+            decimal otros = otrosAnteriores;
+
+            // Actualizar únicamente importes modificados.
+            if (esNuevo || ValorCambio(txtIngresoDiarioNormal))
+            {
+                salario = ParseCurrencyVB6(txtIngresoDiarioNormal.Text);
+            }
+
+            if (esNuevo || ValorCambio(txtViaticosDiarios))
+            {
+                viaticos = ParseCurrencyVB6(txtViaticosDiarios.Text);
+            }
+
+            if (esNuevo || ValorCambio(txtOtrosDiarios))
+            {
+                otros = ParseCurrencyVB6(txtOtrosDiarios.Text);
+            }
+
+            bool fechaIngresoCambio = !string.Equals(fechaAltaAnterior, fechaAltaNueva, StringComparison.Ordinal);
+
+            // Detectar cambios numéricos reales.
+            bool datosBaseSDICambiaron = esNuevo || fechaIngresoCambio || salario != salarioAnterior || viaticos != viaticosAnteriores || otros != otrosAnteriores;
 
             emp.SalarioDiario = salario;
             emp.Viaticos = viaticos;
             emp.Otras = otros;
-
-            // Recalcular SDI/ISR si ingresos o fecha de alta cambiaron.
-            bool fechaIngresoCambio = !string.Equals(fechaAltaAnterior, fechaAltaNueva, StringComparison.Ordinal);
-
-            bool datosBaseSDICambiaron = esNuevo || fechaIngresoCambio || ValorCambio(txtIngresoDiarioNormal) || ValorCambio(txtViaticosDiarios) || ValorCambio(txtOtrosDiarios);
 
             if (datosBaseSDICambiaron)
             {
@@ -949,8 +1192,18 @@ namespace NOMINA_2025
                 // VB6 Form alta:
                 // antiguedad = empresa.ao - anoIngreso
                 // If antiguedad < 1 Then antiguedad = 1
-                int antiguedadAlta = ConstantesNomina.AntiguedadAltaEmpleadoVB6(dtpFechaIngreso.Value, anioFiscal);
+                DateTime fechaBase;
 
+                if (esNuevo)
+                {
+                    fechaBase = dtpFechaIngreso.Value.Date;
+                }
+                else if (!TryLeerFechaLaboral(FechaBaseAntiguedad(emp), out fechaBase))
+                {
+                    throw new InvalidOperationException("No existe una fecha válida para determinar la antigüedad del empleado.");
+                }
+
+                int antiguedadAlta = ConstantesNomina.AntiguedadAltaEmpleadoVB6(fechaBase, anioFiscal);
                 decimal factor = ConstantesNomina.FactorSDIPorAnioBase(antiguedadAlta);
 
                 // VB6:
@@ -987,6 +1240,18 @@ namespace NOMINA_2025
             ActualizarCampoSiCambio(esNuevo, txtMunicipio, v => emp.Municipio = v);
             ActualizarCampoSiCambio(esNuevo, txtCiudad, v => emp.Ciudad = v);
             ActualizarCampoSiCambio(esNuevo, txtColonia, v => emp.Colonia = v);
+            if (esNuevo || ValorCambio(txtDireccionCompleta))
+            {
+                string direccionNueva = GetControlValue(txtDireccionCompleta);
+
+                if (!string.Equals(emp.Direccion ?? "", direccionNueva, StringComparison.Ordinal))
+                {
+                    emp.Direccion = direccionNueva;
+
+                    // Los componentes anteriores ya no son confiables.
+                    emp.TipoVialidad = "";
+                }
+            }
             ActualizarCampoSiCambio(esNuevo, txtReferencias, v => emp.Referencias = v);
             ActualizarCampoSiCambio(esNuevo, mskdtxtNoExterior, v => emp.NoExterior = v);
             ActualizarCampoSiCambio(esNuevo, mskdtxtNoInterior, v => emp.NoInterior = v);
@@ -1048,7 +1313,13 @@ namespace NOMINA_2025
                 decimal totalDiario = RedondearCurrencyVB6(salario + viaticos + otras);
 
                 int anioFiscal = _personalService?.DatosEmpresa?.ano_fiscal ?? DateTime.Today.Year;
-                int antiguedadAlta = ConstantesNomina.AntiguedadAltaEmpleadoVB6(dtpFechaIngreso.Value, anioFiscal);
+                if (!TryObtenerFechaBaseCalculo(out DateTime fechaBase))
+                {
+                    txtISRMensual.Text = "—";
+                    return;
+                }
+
+                int antiguedadAlta = ConstantesNomina.AntiguedadAltaEmpleadoVB6(fechaBase, anioFiscal);
 
                 decimal factor = ConstantesNomina.FactorSDIPorAnioBase(antiguedadAlta);
                 decimal sdi = Math.Round(totalDiario * factor, 2, MidpointRounding.AwayFromZero);
@@ -1079,7 +1350,15 @@ namespace NOMINA_2025
         }
 
         // Handler que conecta los TextBox de ingreso al recálculo
-        private void RecalcularSalarios(object sender, EventArgs e) => RecalcularSDIeISR();
+        private void RecalcularSalarios(object sender, EventArgs e)
+        {
+            if (_restaurandoVistaEmpleado || _estadoActual != EstadoUI.Edicion)
+            {
+                return;
+            }
+
+            RecalcularSDIeISR();
+        }
 
         private void InicializarCalculadores()
         {
@@ -1122,9 +1401,131 @@ namespace NOMINA_2025
 
         private void CargarDgvDesdeLista(List<EmpleadoCompleto> lista)
         {
-            dgvEditPersonal.Rows.Clear();
-            foreach (var emp in lista)
-                dgvEditPersonal.Rows.Add(emp.Id, emp.Id, $"{emp.ApellidoP} {emp.ApellidoM} {emp.Nombre}", emp.RFC, emp.CURP, emp.NSS);
+            if (_estadoActual == EstadoUI.Edicion)
+                return;
+
+            int? idPreferido = null;
+
+            if (int.TryParse(txtIDActual.Text, out int id))
+            {
+                idPreferido = id;
+            }
+
+            bool restaurandoAnterior = _restaurandoVistaEmpleado;
+
+            _restaurandoVistaEmpleado = true;
+
+            dgvEditPersonal.SuspendLayout();
+
+            try
+            {
+                dgvEditPersonal.Rows.Clear();
+
+                foreach (var emp in lista)
+                {
+                    dgvEditPersonal.Rows.Add(emp.Id, emp.Id, $"{emp.ApellidoP} {emp.ApellidoM} {emp.Nombre}", emp.RFC, emp.CURP, emp.NSS);
+                }
+
+                var empleadoSeleccionado = lista.FirstOrDefault(e => e.Id == idPreferido) ?? lista.FirstOrDefault();
+
+                if (empleadoSeleccionado != null)
+                {
+                    SeleccionarEmpleadoEnGrid(empleadoSeleccionado.Id);
+                }
+                else
+                {
+                    dgvEditPersonal.ClearSelection();
+                    dgvEditPersonal.CurrentCell = null;
+                }
+            }
+            finally
+            {
+                dgvEditPersonal.ResumeLayout();
+                _restaurandoVistaEmpleado = restaurandoAnterior;
+            }
+
+            if (!_restaurandoVistaEmpleado)
+            {
+                MostrarExpedienteSeleccionado();
+            }
+        }
+
+        private void MostrarExpedienteSeleccionado()
+        {
+            if (_restaurandoVistaEmpleado || _estadoActual == EstadoUI.Edicion || _empleados == null)
+            {
+                return;
+            }
+
+            _restaurandoVistaEmpleado = true;
+
+            try
+            {
+                EmpleadoCompleto empleado = null;
+
+                if (dgvEditPersonal.SelectedRows.Count > 0)
+                {
+                    var fila = dgvEditPersonal.SelectedRows[0];
+
+                    if (int.TryParse(fila.Cells["IdArchivo"].Value?.ToString(), out int id))
+                    {
+                        empleado = _empleados.FirstOrDefault(e => e.Id == id);
+                    }
+                }
+
+                _modoCapturaBaja = false;
+                _fechaBajaPendienteConfirmacion = false;
+
+                RestaurarLabels();
+
+                if (empleado != null)
+                {
+                    CargarEmpleadoEnControles(empleado);
+                }
+                else
+                {
+                    LimpiarFormulario();
+                    lblAntiguedadDelEmpleado.Text = "—";
+                }
+
+                HabilitarCamposPersonales(true);
+                CaptureOriginalValues();
+            }
+            finally
+            {
+                _restaurandoVistaEmpleado = false;
+            }
+
+            ActualizarAccionesExpediente();
+
+            ActualizarEstadoBotonBaja();
+            ActualizarEstadoBotonReingreso();
+        }
+
+        private void ActualizarAccionesExpediente()
+        {
+            if (_estadoActual == EstadoUI.Edicion)
+                return;
+
+            bool hayEmpleado = _empleados != null && int.TryParse(txtIDActual.Text, out int id) && _empleados.Any(e => e.Id == id);
+
+            btnModificarRegistro.Enabled = hayEmpleado;
+            btnMostrarCFDI.Enabled = hayEmpleado || _estadoActual == EstadoUI.VerCFDI;
+            btnAgregarEmpleado.Enabled = _empleados != null;
+
+            if (!hayEmpleado)
+            {
+                labelFechaIngreso.Visible = false;
+                dtpFechaIngreso.Visible = false;
+
+                MostrarCampoFechaBaja(false, false);
+
+                // MostrarCampoFechaBaja vuelve a mostrar el alta.
+                labelFechaIngreso.Visible = false;
+                dtpFechaIngreso.Visible = false;
+
+                lblAntiguedadDelEmpleado.Text = "—";
+            }
         }
 
         private void SeleccionarEmpleadoEnGrid(int id)
@@ -1155,6 +1556,7 @@ namespace NOMINA_2025
 
         private void RefrescarExpedienteVisible(int? idPreferido)
         {
+            _altaDesdeBD = null;
             _restaurandoVistaEmpleado = true;
 
             try
@@ -1232,6 +1634,7 @@ namespace NOMINA_2025
 
             ActualizarEstadoBotonBaja();
             ActualizarEstadoBotonReingreso();
+            ActualizarAccionesExpediente();
         }
 
         // ── Estado de la UI ───────────────────────────────────────────────
@@ -1290,41 +1693,33 @@ namespace NOMINA_2025
             ActualizarVisibilidadFechaBaja();
             ActualizarEstadoBotonBaja();
             ActualizarEstadoBotonReingreso();
+            ActualizarAccionesExpediente();
+            ActualizarEstadoConsultaBD();
         }
 
         /// Extraído de CambiarEstadoUI — eliminaba 90 líneas duplicadas.
         private void ActualizarVisibilidadFechaBaja()
         {
             if (_modoCapturaBaja || _fechaBajaPendienteConfirmacion)
-                return;
-
-            bool tieneBaja = false;
-            DateTime? fechaBajaValor = null;
-
-            if (int.TryParse(txtIDActual.Text, out int id))
             {
-                var emp = _empleados.FirstOrDefault(x => x.Id == id);
-
-                tieneBaja = emp != null && EmpleadoTieneBaja(emp);
-
-                string fechaBajaMostrar = emp != null ? FechaBajaVigente(emp) : "";
-
-                if (tieneBaja && !string.IsNullOrWhiteSpace(fechaBajaMostrar) && DateTime.TryParseExact(fechaBajaMostrar, "dd/MM/yyyy", CultureInfo.InvariantCulture,
-                    DateTimeStyles.None, out DateTime fb))
-                {
-                    fechaBajaValor = fb;
-                }
+                return;
             }
+
+            var empleado = ObtenerEmpleadoActual();
+
+            bool tieneBaja = empleado != null && EmpleadoTieneBaja(empleado);
 
             MostrarCampoFechaBaja(tieneBaja, false);
 
-            if (tieneBaja && fechaBajaValor.HasValue)
+            dtpFechaBaja.ShowCheckBox = false;
+
+            if (tieneBaja)
             {
-                dtpFechaBaja.Value = fechaBajaValor.Value;
+                MostrarFechaLaboral(dtpFechaBaja, FechaBajaVigente(empleado));
             }
             else
             {
-                dtpFechaBaja.Value = DateTime.Today;
+                dtpFechaBaja.Checked = false;
             }
         }
 
@@ -1459,14 +1854,22 @@ namespace NOMINA_2025
 
         private void AplicarFiltros()
         {
+            if (_empleados == null || _estadoActual == EstadoUI.Edicion)
+            {
+                return;
+            }
+
             IEnumerable<EmpleadoCompleto> query = _empleados.Where(EmpleadoValidoParaMostrar);
 
+            // Filtrar por estado laboral.
             if (_mostrarConBaja ^ _mostrarSinBaja)
             {
                 bool buscarConBaja = _mostrarConBaja;
+
                 query = query.Where(e => buscarConBaja ? EmpleadoTieneBaja(e) : EmpleadoEstaActivo(e));
             }
 
+            // Aplicar búsqueda.
             string texto = txtBuscarPersonal.Text.Trim();
 
             if (!string.IsNullOrWhiteSpace(texto))
@@ -1474,20 +1877,36 @@ namespace NOMINA_2025
                 query = query.Where(e => CoincideBusquedaEmpleado(e, texto));
             }
 
-            _empleadosFiltrados = query.ToList();
+            // Conservar el orden seleccionado.
+            _empleadosFiltrados = AplicarOrdenPersonal(query).ToList();
             CargarDgvDesdeLista(_empleadosFiltrados);
         }
 
-        private void OrdenarPorAntiguedad(bool masAntiguosPrimero)
+        private IEnumerable<EmpleadoCompleto> AplicarOrdenPersonal(IEnumerable<EmpleadoCompleto> empleados)
         {
-            if (_empleadosFiltrados == null)
-                _empleadosFiltrados = _empleados.Where(EmpleadoValidoParaMostrar).ToList();
+            switch (_ordenPersonal)
+            {
+                case OrdenPersonal.NombreAscendente:
+                    return empleados.OrderBy(e => e.ApellidoP).ThenBy(e => e.ApellidoM).ThenBy(e => e.Nombre).ThenBy(e => e.Id);
 
-            _empleadosFiltrados = masAntiguosPrimero ? _empleadosFiltrados.OrderBy(emp => ObtenerFechaAltaParaOrden(emp) ?? DateTime.MaxValue).ThenBy(emp => emp.ApellidoP).ThenBy(emp => emp.ApellidoM)
-                .ThenBy(emp => emp.Nombre).ToList() : _empleadosFiltrados.OrderByDescending(emp => ObtenerFechaAltaParaOrden(emp) ?? DateTime.MinValue).ThenBy(emp => emp.ApellidoP)
-                .ThenBy(emp => emp.ApellidoM).ThenBy(emp => emp.Nombre).ToList();
+                case OrdenPersonal.NombreDescendente:
+                    return empleados.OrderByDescending(e => e.ApellidoP).ThenByDescending(e => e.ApellidoM).ThenByDescending(e => e.Nombre).ThenBy(e => e.Id);
 
-            CargarDgvDesdeLista(_empleadosFiltrados);
+                case OrdenPersonal.IdAscendente:
+                    return empleados.OrderBy(e => e.Id);
+
+                case OrdenPersonal.IdDescendente:
+                    return empleados.OrderByDescending(e => e.Id);
+
+                case OrdenPersonal.MasAntiguos:
+                    return empleados.OrderBy(e => ObtenerFechaAltaParaOrden(e) ?? DateTime.MaxValue).ThenBy(e => e.ApellidoP).ThenBy(e => e.ApellidoM).ThenBy(e => e.Nombre);
+
+                case OrdenPersonal.MasRecientes:
+                    return empleados.OrderByDescending(e => ObtenerFechaAltaParaOrden(e) ?? DateTime.MinValue).ThenBy(e => e.ApellidoP).ThenBy(e => e.ApellidoM).ThenBy(e => e.Nombre);
+
+                default:
+                    return empleados;
+            }
         }
 
         private static DateTime? ObtenerFechaAltaParaOrden(EmpleadoCompleto emp)
@@ -1536,256 +1955,384 @@ namespace NOMINA_2025
             return emp.FechaBaja ?? "";
         }
 
-        private bool EmpleadoValidoParaMostrar(EmpleadoCompleto e) => !string.IsNullOrWhiteSpace(e.Nombre) && !string.IsNullOrWhiteSpace(e.ApellidoP);
-
-        // ── Validaciones ──────────────────────────────────────────────────
-
-        private bool ValidarFormulario()
+        private EmpleadoCompleto ObtenerEmpleadoActual()
         {
-            var errores = new StringBuilder();
-            var camposError = new List<string>();
-
-            bool Cambio(Control c) => !string.Equals(_originalValues.ContainsKey(c) ? (_originalValues[c] ?? "") : "", (c.Text ?? "").Trim(), StringComparison.Ordinal);
-
-            string rfc = GetControlValue(mskdRFC).ToUpper();
-            string curp = GetControlValue(mskdCURP).ToUpper();
-            string telMov = GetControlValue(mskdTelMovil);
-            string telFij = GetControlValue(mskdTelFijo);
-            string clabe = GetControlValue(mskdBANAMEX);
-            string nss = GetControlValue(mskdNSS);
-            string emailP = txtCorreoElectronicoPersonal.Text.Trim();
-            string emailE = txtEmailEmpresa.Text.Trim();
-
-            // ─────────────────────────────────────────────
-            // RFC
-            // ─────────────────────────────────────────────
-            if (Cambio(mskdRFC) && !EsVacioOGuion(rfc) && !ValidarRFC(rfc))
+            if (_empleados == null || !int.TryParse(txtIDActual.Text, out int id))
             {
-                errores.AppendLine("• RFC inválido o incompleto.");
-                camposError.Add("RFC");
+                return null;
             }
 
-            // ─────────────────────────────────────────────
-            // CURP
-            // ─────────────────────────────────────────────
-            if (Cambio(mskdCURP) && !EsVacioOGuion(curp) && !ValidarCURP(curp))
+            return _empleados.FirstOrDefault(e => e.Id == id);
+        }
+
+        private static bool TryLeerFechaLaboral(string valor, out DateTime fecha)
+        {
+            return DateTime.TryParseExact((valor ?? "").Trim(), "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out fecha);
+        }
+
+        private static string FechaAltaPeriodoVigente(EmpleadoCompleto empleado)
+        {
+            if (empleado == null)
+                return "";
+
+            return empleado.EsReingreso ? empleado.FechaReingresoAlta ?? "" : empleado.FechaAlta ?? "";
+        }
+
+        private static string FechaBaseAntiguedad(EmpleadoCompleto empleado)
+        {
+            if (empleado == null)
+                return "";
+
+            if (empleado.EsReingreso && !empleado.RespetaAntiguedad)
             {
-                errores.AppendLine("• CURP inválida o incompleta.");
-                camposError.Add("CURP");
+                return empleado.FechaReingresoAlta ?? "";
             }
 
-            // ─────────────────────────────────────────────
-            // NSS
-            // ─────────────────────────────────────────────
-            if (Cambio(mskdNSS) && !EsVacioOGuion(nss) && nss.Length < 11)
+            return empleado.FechaAlta ?? "";
+        }
+
+        private bool TryCalcularAntiguedadEfectiva(EmpleadoCompleto empleado, DateTime fechaCorte, out int diasTrabajados, out string detalle)
+        {
+            diasTrabajados = 0;
+            detalle = "";
+
+            if (empleado == null)
+                return false;
+
+            var registro = _personalService?.DatosEmpresa?.personal?.FirstOrDefault(e => e.idEmpleado == empleado.Id);
+
+            if (registro?.historial_laboral == null || registro.historial_laboral.Count == 0)
             {
-                errores.AppendLine("• NSS incompleto (requiere 11 dígitos).");
-                camposError.Add("NSS");
-            }
-
-            // ─────────────────────────────────────────────
-            // TELÉFONO MÓVIL
-            // ─────────────────────────────────────────────
-            if (Cambio(mskdTelMovil) &&
-                !EsVacioOGuion(telMov) &&
-                !ValidarTelefono(telMov))
-            {
-                errores.AppendLine("• Teléfono móvil incompleto (requiere 10 dígitos).");
-                camposError.Add("Teléfono móvil personal");
-            }
-
-            // ─────────────────────────────────────────────
-            // TELÉFONO FIJO
-            // ─────────────────────────────────────────────
-            if (Cambio(mskdTelFijo) &&
-                !EsVacioOGuion(telFij) &&
-                !ValidarTelefono(telFij))
-            {
-                errores.AppendLine("• Teléfono fijo incompleto (requiere 10 dígitos).");
-                camposError.Add("Teléfono fijo personal");
-            }
-
-            // ─────────────────────────────────────────────
-            // TARJETA BANAMEX
-            // ─────────────────────────────────────────────
-            if (Cambio(mskdBANAMEX) &&
-                !EsVacioOGuion(clabe) &&
-                !ValidarNumTarjeta(clabe))
-            {
-                errores.AppendLine("• Tarjeta Banamex incompleta (requiere 16 dígitos).");
-                camposError.Add("Banamex");
-            }
-
-            // ─────────────────────────────────────────────
-            // CORREO PERSONAL
-            // ─────────────────────────────────────────────
-            if (Cambio(txtCorreoElectronicoPersonal) &&
-                !EsVacioOGuion(emailP) &&
-                !ValidarEmail(emailP))
-            {
-                errores.AppendLine("• Correo personal con formato inválido.");
-                camposError.Add("Email personal");
-            }
-
-            // ─────────────────────────────────────────────
-            // CORREO EMPRESA
-            // ─────────────────────────────────────────────
-            if (Cambio(txtEmailEmpresa) &&
-                !EsVacioOGuion(emailE) &&
-                !ValidarEmail(emailE))
-            {
-                errores.AppendLine("• Correo empresa con formato inválido.");
-                camposError.Add("Email empresa");
-            }
-
-            // ─────────────────────────────────────────────
-            // INGRESO DIARIO NORMAL
-            // ─────────────────────────────────────────────
-            if (Cambio(txtIngresoDiarioNormal) &&
-                !EsVacioOGuion(txtIngresoDiarioNormal.Text) &&
-                !TryParseCurrencyVB6(txtIngresoDiarioNormal.Text, out _))
-            {
-                errores.AppendLine("• Ingreso diario normal inválido.");
-                camposError.Add("Ingreso diario normal");
-            }
-
-            // ─────────────────────────────────────────────
-            // VIÁTICOS
-            // ─────────────────────────────────────────────
-            if (Cambio(txtViaticosDiarios) &&
-                !EsVacioOGuion(txtViaticosDiarios.Text) &&
-                !TryParseCurrencyVB6(txtViaticosDiarios.Text, out _))
-            {
-                errores.AppendLine("• Viáticos diarios inválidos.");
-                camposError.Add("Viáticos diarios");
-            }
-
-            // ─────────────────────────────────────────────
-            // OTROS DIARIOS
-            // ─────────────────────────────────────────────
-            if (Cambio(txtOtrosDiarios) &&
-                !EsVacioOGuion(txtOtrosDiarios.Text) &&
-                !TryParseCurrencyVB6(txtOtrosDiarios.Text, out _))
-            {
-                errores.AppendLine("• Otros diarios fijos inválidos.");
-                camposError.Add("Otros diarios fijos");
-            }
-
-            // ─────────────────────────────────────────────
-            // TELÉFONO EMPRESA
-            // ─────────────────────────────────────────────
-            if (Cambio(txtTelEmpr) &&
-                !EsVacioOGuion(txtTelEmpr.Text) &&
-                !Regex.IsMatch(txtTelEmpr.Text, @"^\d{10}$"))
-            {
-                errores.AppendLine("• Teléfono empresa inválido (10 dígitos).");
-                camposError.Add("Teléfono empresa");
-            }
-
-            // ─────────────────────────────────────────────
-            // EXTENSIÓN
-            // ─────────────────────────────────────────────
-            if (!string.IsNullOrWhiteSpace(txtExt.Text) &&
-                !Regex.IsMatch(txtExt.Text, @"^\d{1,5}$"))
-            {
-                errores.AppendLine("• Extensión inválida (máximo 5 dígitos).");
-                camposError.Add("Extensión empresa");
-            }
-
-            // ─────────────────────────────────────────────
-            // CÓDIGO POSTAL
-            // ─────────────────────────────────────────────
-            if (Cambio(txtCP) &&
-                !EsVacioOGuion(txtCP.Text) &&
-                !Regex.IsMatch(txtCP.Text, @"^\d{5}$"))
-            {
-                errores.AppendLine("• Código Postal inválido (requiere 5 dígitos).");
-                camposError.Add("Código Postal");
-            }
-
-            // ─────────────────────────────────────────────
-            // RESULTADO
-            // ─────────────────────────────────────────────
-            if (errores.Length > 0)
-            {
-                MostrarErroresEnLabels(camposError);
-
-                MessageBox.Show(
-                    errores.ToString(),
-                    "Errores de validación",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning);
-
+                detalle = "No existe historial laboral disponible.";
                 return false;
             }
+
+            var periodos = registro.historial_laboral;
+
+            if (periodos.Any(p => p == null))
+            {
+                detalle = "Existe un periodo laboral inválido.";
+                return false;
+            }
+
+            var lineas = new List<string>();
+
+            DateTime? bajaAnterior = null;
+
+            int idAnterior = 0;
+            int totalDias = 0;
+
+            fechaCorte = fechaCorte.Date;
+
+            for (int i = 0; i < periodos.Count; i++)
+            {
+                var periodo = periodos[i];
+
+                if (periodo.idPeriodo <= idAnterior || !TryLeerFechaLaboral(periodo.fecha_alta, out DateTime alta))
+                {
+                    detalle = "El historial contiene periodos inválidos.";
+                    return false;
+                }
+
+                alta = alta.Date;
+
+                // Impedir periodos superpuestos.
+                if (i > 0 && (!bajaAnterior.HasValue || alta <= bajaAnterior.Value))
+                {
+                    detalle = "Existen periodos laborales superpuestos.";
+                    return false;
+                }
+
+                DateTime? baja = null;
+
+                if (!string.IsNullOrWhiteSpace(periodo.fecha_baja))
+                {
+                    if (!TryLeerFechaLaboral(periodo.fecha_baja, out DateTime fechaBaja) || fechaBaja.Date < alta)
+                    {
+                        detalle = "Existe una fecha de baja inválida.";
+                        return false;
+                    }
+
+                    baja = fechaBaja.Date;
+                }
+
+                // Considerar una baja preparada, aún sin guardar.
+                if (i == periodos.Count - 1 && _modoCapturaBaja && !baja.HasValue)
+                {
+                    baja = dtpFechaBaja.Value.Date;
+
+                    if (baja.Value < alta)
+                    {
+                        detalle = "La baja preparada es inválida.";
+                        return false;
+                    }
+                }
+
+                idAnterior = periodo.idPeriodo;
+                bajaAnterior = baja;
+
+                // No acumular periodos futuros.
+                if (alta > fechaCorte)
+                    continue;
+
+                DateTime fin = baja.HasValue && baja.Value < fechaCorte ? baja.Value : fechaCorte;
+
+                // Contar ambas fechas del periodo.
+                int dias = (fin - alta).Days + 1;
+
+                totalDias += dias;
+                lineas.Add($"Periodo {periodo.idPeriodo}: " + $"{alta:dd/MM/yyyy} - {fin:dd/MM/yyyy}" + $" ({dias} días)");
+            }
+
+            diasTrabajados = totalDias;
+            detalle = string.Join(Environment.NewLine, lineas);
 
             return true;
         }
 
-        private List<string> ValidarRequeridosAlta()
+        private bool TryCalcularAntiguedadReconocida(EmpleadoCompleto empleado, DateTime fechaCorte, out int diasReconocidos, out string modo)
         {
-            var faltan = new List<string>();
+            diasReconocidos = 0;
+            modo = "AUTOMATICA";
 
-            void Checar(Control ctrl, Label lbl)
+            if (!TryCalcularAntiguedadEfectiva(empleado, fechaCorte, out int diasEfectivos, out _))
             {
-                if (string.IsNullOrWhiteSpace(GetControlValue(ctrl)))
-                    faltan.Add(lbl.Text.Replace("* ", "").Trim());
+                return false;
             }
 
-            Checar(txtNombre, lblNombres);
-            Checar(txtApellidoPaterno, lblApellidoPaterno);
-            Checar(txtApellidoMaterno, lblApellidoMaterno);
-            Checar(mskdCURP, lblCURP);
-            Checar(mskdRFC, lblRFC);
-            Checar(txtIngresoDiarioNormal, lblIngresoDiarioNormal);
+            var registro = _personalService?.DatosEmpresa?.personal?.FirstOrDefault(e => e.idEmpleado == empleado.Id);
+            var periodos = registro?.historial_laboral;
 
-            return faltan;
+            if (periodos == null || periodos.Count == 0)
+                return false;
+
+            var ajuste = empleado.AntiguedadReconocida;
+
+            // Aplicar el reconocimiento manual vigente.
+            if (ajuste?.modo == "MANUAL")
+            {
+                if (!periodos.Any(p => p.idPeriodo == ajuste.idPeriodo))
+                {
+                    return false;
+                }
+
+                bool ajusteSigueVigente = periodos.Where(p => p.idPeriodo > ajuste.idPeriodo).All(p => p.respeta_antiguedad == true);
+
+                if (ajusteSigueVigente)
+                {
+                    if (!ajuste.dias_reconocidos.HasValue || ajuste.dias_reconocidos.Value < 0 || !TryLeerFechaLaboral(ajuste.fecha_corte, out DateTime corteManual) || corteManual > fechaCorte.Date)
+                    {
+                        return false;
+                    }
+
+                    if (!TryCalcularAntiguedadEfectiva(empleado, corteManual, out int diasAlAjuste, out _))
+                    {
+                        return false;
+                    }
+
+                    int diasPosteriores = diasEfectivos - diasAlAjuste;
+
+                    if (diasPosteriores < 0)
+                        return false;
+
+                    diasReconocidos = checked(ajuste.dias_reconocidos.Value + diasPosteriores);
+                    modo = "MANUAL";
+
+                    return true;
+                }
+            }
+
+            // Sin reconocimiento de antigüedad original.
+            if (empleado.EsReingreso && !empleado.RespetaAntiguedad)
+            {
+                if (!TryLeerFechaLaboral(empleado.FechaReingresoAlta, out DateTime altaActual))
+                {
+                    return false;
+                }
+
+                if (altaActual > fechaCorte.Date)
+                    return true;
+
+                if (altaActual > DateTime.MinValue.Date)
+                {
+                    if (!TryCalcularAntiguedadEfectiva(empleado, altaActual.AddDays(-1), out int diasAnteriores, out _))
+                    {
+                        return false;
+                    }
+
+                    diasReconocidos = diasEfectivos - diasAnteriores;
+                    return diasReconocidos >= 0;
+                }
+            }
+
+            diasReconocidos = diasEfectivos;
+            return true;
         }
 
-        private List<string> ObtenerCamposInformativos()
+        private bool TryObtenerFechaBaseCalculo(out DateTime fecha)
         {
-            var faltantes = new List<string>();
+            var empleado = ObtenerEmpleadoActual();
 
-            void Checar(Control ctrl, Label lbl)
+            if (empleado != null)
             {
-                if (string.IsNullOrWhiteSpace(GetControlValue(ctrl)))
-                    faltantes.Add(lbl.Text.Replace("* ", "").Trim());
+                return TryLeerFechaLaboral(FechaBaseAntiguedad(empleado), out fecha);
             }
 
-            Checar(mskdNSS, lblNSS);
-            Checar(txtMunicipio, lblMunicipio);
-            Checar(txtCP, lblCP);
-            Checar(mskdtxtNoExterior, lblNoExterior);
-            Checar(txtCorreoElectronicoPersonal, lblEmailPersonal);
+            fecha = dtpFechaIngreso.Value.Date;
 
-            if (string.IsNullOrWhiteSpace(GetControlValue(mskdTelFijo)) && string.IsNullOrWhiteSpace(GetControlValue(mskdTelMovil)))
-                faltantes.Add("Teléfono (fijo o móvil)");
-
-            return faltantes;
+            return _estadoActual == EstadoUI.Edicion && int.TryParse(txtIDActual.Text, out int id) && id > 0;
         }
 
-        private List<string> ValidarDuplicados(string rfc, string curp, string nss)
+        private bool EmpleadoValidoParaMostrar(EmpleadoCompleto e)
         {
-            var conflictos = new List<string>();
+            return e != null && e.Id > 0 && !string.IsNullOrWhiteSpace(e.Nombre);
+        }
 
-            foreach (var emp in _empleados)
+        // ── Validaciones ──────────────────────────────────────────────────
+
+        private bool ValidarFormulario(bool esNuevo)
+        {
+            var errores = new List<string>();
+            var camposError = new List<string>();
+
+            // Identificación mínima del expediente.
+            if ((esNuevo || ValorCambio(txtNombre)) && string.IsNullOrWhiteSpace(txtNombre.Text))
             {
-                if (!string.IsNullOrWhiteSpace(rfc) && string.Equals(emp.RFC, rfc, StringComparison.OrdinalIgnoreCase))
-                    conflictos.Add($"RFC '{rfc}' ya existe → " + $"{emp.ApellidoP} {emp.ApellidoM} {emp.Nombre}".Trim());
-
-                if (!string.IsNullOrWhiteSpace(curp) && string.Equals(emp.CURP, curp, StringComparison.OrdinalIgnoreCase))
-                    conflictos.Add($"CURP '{curp}' ya existe → " + $"{emp.ApellidoP} {emp.ApellidoM} {emp.Nombre}".Trim());
-
-                if (!string.IsNullOrWhiteSpace(nss) && string.Equals(emp.NSS, nss, StringComparison.OrdinalIgnoreCase))
-                    conflictos.Add($"NSS '{nss}' ya existe → " + $"{emp.ApellidoP} {emp.ApellidoM} {emp.Nombre}".Trim());
+                errores.Add("Debe ingresar el nombre del empleado.");
+                camposError.Add(ObtenerNombreCampo(txtNombre));
             }
 
-            string claveEmpresa = BDSyncService.ResolverClaveEmpresa(_personalService?.DatosEmpresa?.nombre);
+            // Validar únicamente ingresos nuevos o modificados.
+            foreach (var campo in new[] { txtIngresoDiarioNormal, txtViaticosDiarios, txtOtrosDiarios })
+            {
+                if (!esNuevo && !ValorCambio(campo))
+                    continue;
 
-            if (!string.IsNullOrWhiteSpace(claveEmpresa) && BDSyncService.TestConexion(out _))
-                conflictos.AddRange(BDSyncService.VerificarDuplicadoEnBD(claveEmpresa, rfc, curp));
+                if (!TryParseIngresoCaptura(campo.Text, out _))
+                {
+                    string nombre = ObtenerNombreCampo(campo);
+                    errores.Add($"{nombre}: ingrese un importe válido con un máximo de dos decimales.");
+                    camposError.Add(nombre);
+                }
+            }
 
-            return conflictos;
+            bool requiereCalculoIngresos = esNuevo || ValorCambio(txtIngresoDiarioNormal) || ValorCambio(txtViaticosDiarios) || ValorCambio(txtOtrosDiarios);
+
+            if (requiereCalculoIngresos && !TryObtenerFechaBaseCalculo(out _))
+            {
+                errores.Add("No existe una fecha de alta válida para calcular el salario integrado.");
+            }
+
+            if (errores.Count == 0)
+                return true;
+
+            MostrarErroresEnLabels(camposError);
+            MessageBox.Show("No es posible guardar el registro:\n\n• " + string.Join("\n• ", errores), "Datos incorrectos", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+
+            return false;
+        }
+
+        private List<string> ObtenerAdvertenciasCaptura(bool esNuevo)
+        {
+            var advertencias = new List<string>();
+            var camposAdvertencia = new List<string>();
+
+            void Revisar(Control campo, string nombre, Func<string, bool> validar, string formatoEsperado, bool avisarSiVacio = false)
+            {
+                if (!esNuevo && !ValorCambio(campo))
+                    return;
+
+                string valor = GetControlValue(campo);
+
+                if (EsVacioOGuion(valor))
+                {
+                    if (avisarSiVacio)
+                    {
+                        advertencias.Add($"{nombre}: no capturado.");
+                        camposAdvertencia.Add(ObtenerNombreCampo(campo));
+                    }
+                    return;
+                }
+
+                if (!validar(valor))
+                {
+                    advertencias.Add($"{nombre}: {formatoEsperado}");
+                    camposAdvertencia.Add(ObtenerNombreCampo(campo));
+                }
+            }
+
+            // Identificadores.
+            Revisar(mskdRFC, "RFC", ValidarRFC, "formato incorrecto o incompleto. Se esperan 13 caracteres.", true);
+            Revisar(mskdCURP, "CURP", ValidarCURP, "formato incorrecto o incompleto. Se esperan 18 caracteres.", true);
+            Revisar(mskdNSS, "NSS", v => Regex.IsMatch(v, @"^[0-9]{11}$"), "se esperan 11 dígitos.", true);
+
+            // Domicilio.
+            Revisar(txtCP, "Código postal", v => Regex.IsMatch(v, @"^[0-9]{5}$"), "se esperan 5 dígitos.", true);
+
+            // Teléfonos.
+            Revisar(mskdTelMovil, "Teléfono móvil personal", ValidarTelefono, "se esperan 10 dígitos.");
+            Revisar(mskdTelFijo, "Teléfono fijo personal", ValidarTelefono, "se esperan 10 dígitos.");
+            Revisar(txtTelEmpr, "Teléfono de empresa", ValidarTelefono, "se esperan 10 dígitos.");
+            Revisar(txtExt, "Extensión", v => Regex.IsMatch(v, @"^[0-9]{1,5}$"), "se esperan de 1 a 5 dígitos.");
+
+            // Correos.
+            Revisar(txtCorreoElectronicoPersonal, "Correo personal", ValidarEmail, "formato de correo electrónico incorrecto.");
+            if (esNuevo || ValorCambio(txtEmailEmpresa))
+            {
+                string correo = GetControlValue(txtEmailEmpresa);
+
+                if (string.IsNullOrWhiteSpace(correo))
+                {
+                    advertencias.Add("Correo empresarial: pendiente de capturar.");
+                    camposAdvertencia.Add(ObtenerNombreCampo(txtEmailEmpresa));
+                }
+                else if (correo.EndsWith("@"))
+                {
+                    advertencias.Add("Correo empresarial: falta completar el dominio.");
+                    camposAdvertencia.Add(ObtenerNombreCampo(txtEmailEmpresa));
+                }
+                else if (!ValidarEmail(correo))
+                {
+                    advertencias.Add("Correo empresarial: formato posiblemente incorrecto.");
+                    camposAdvertencia.Add(ObtenerNombreCampo(txtEmailEmpresa));
+                }
+            }
+
+            // Tarjeta bancaria.
+            Revisar(mskdBANAMEX, "Tarjeta Banamex", ValidarNumTarjeta, "se esperan 16 dígitos.");
+
+            // Ingreso diario pendiente o igual a cero.
+            if ((esNuevo || ValorCambio(txtIngresoDiarioNormal)) && TryParseIngresoCaptura(txtIngresoDiarioNormal.Text, out decimal ingreso) && ingreso == 0m)
+            {
+                advertencias.Add("Ingreso diario normal: pendiente de capturar o igual a cero.");
+                camposAdvertencia.Add(ObtenerNombreCampo(txtIngresoDiarioNormal));
+            }
+
+            if ((esNuevo || ValorCambio(txtIngresoDiarioNormal)) && string.IsNullOrWhiteSpace(txtIngresoDiarioNormal.Text))
+            {
+                advertencias.Add("Ingreso diario normal: no capturado. Se almacenará como cero.");
+                camposAdvertencia.Add(ObtenerNombreCampo(txtIngresoDiarioNormal));
+            }
+
+            MostrarAdvertenciasEnLabels(camposAdvertencia.Distinct().ToList());
+
+            return advertencias;
+        }
+
+        private List<string> ValidarDuplicados(int id, bool esNuevo)
+        {
+            EmpleadoCompleto anterior = esNuevo ? null : _empleados.FirstOrDefault(e => e.Id == id);
+
+            // Representar exactamente los datos que se guardarán.
+            var candidato = new EmpleadoCompleto
+            {
+                Id = id,
+                RFC = esNuevo || ValorCambio(mskdRFC) ? GetControlValue(mskdRFC) : anterior?.RFC,
+                CURP = esNuevo || ValorCambio(mskdCURP) ? GetControlValue(mskdCURP) : anterior?.CURP,
+                NSS = esNuevo || ValorCambio(mskdNSS) ? GetControlValue(mskdNSS) : anterior?.NSS
+            };
+
+            return RuepService.BuscarDuplicadosIdentidad(_empleados, candidato, anterior);
         }
 
         // ── Labels de error y advertencia ────────────────────────────────
@@ -1882,7 +2429,14 @@ namespace NOMINA_2025
             }
 
             // Controles adicionales que participan en el guardado y que no están incluidos en _mapaCampos.
-            Control[] adicionales = { txtCiudad, txtDepartamento, txtPuesto };
+            Control[] adicionales =
+            {
+                txtEstado,
+                txtDireccionCompleta,
+                txtCiudad,
+                txtDepartamento,
+                txtPuesto
+            };
 
             foreach (Control control in adicionales)
             {
@@ -1896,6 +2450,11 @@ namespace NOMINA_2025
 
             // Guardar la fecha de ingreso que se muestra antes de iniciar la modificación.
             _fechaIngresoOriginalEdicion = dtpFechaIngreso.Value.Date;
+
+            foreach (var campo in new[] { txtIngresoDiarioNormal, txtViaticosDiarios, txtOtrosDiarios })
+            {
+                _ultimoTextoIngreso[campo] = campo.Text;
+            }
         }
 
         private bool HayCambiosPendientes()
@@ -1944,81 +2503,124 @@ namespace NOMINA_2025
 
         // Helper para comparar valor actual vs original
         private bool ValorCambio(Control c) => !string.Equals(_originalValues.ContainsKey(c) ? (_originalValues[c] ?? "") : "", (c.Text ?? "").Trim(), StringComparison.Ordinal);
-        private bool TodosCamposVacios() => _mapaCampos.Values.All(c => string.IsNullOrWhiteSpace(c.Text));
 
         // ── Autogeneración de claves ──────────────────────────────────────
 
         private void AutoGenerarClaves()
         {
-            if (_estadoActual != EstadoUI.Edicion || _autogenerando)
+            // Conservar los datos procedentes de BD.
+            if (_altaDesdeBD != null)
                 return;
 
-            // La autogeneración solamente aplica a altas nuevas.
-            // Nunca modificar automáticamente el RFC o CURP
-            // de un empleado que ya existe en RUEP V9.
-            if (!int.TryParse(txtIDActual.Text, out int idActual))
-                return;
-
-            if (_empleados != null && _empleados.Any(emp => emp.Id == idActual))
+            if (_estadoActual != EstadoUI.Edicion || _restaurandoVistaEmpleado || _autogenerando || _empleados == null)
             {
                 return;
             }
+
+            if (!int.TryParse(txtIDActual.Text, out int idActual))
+            {
+                return;
+            }
+
+            // Solo generar durante un alta nueva.
+            if (_empleados.Any(emp => emp.Id == idActual))
+                return;
 
             _autogenerando = true;
 
-            string prefijo = GenerarRFCBasico(txtNombre.Text, txtApellidoPaterno.Text, txtApellidoMaterno.Text);
-
-            if (prefijo.Length == 4)
+            try
             {
-                ActualizarPrefijo(mskdRFC, prefijo);
-                ActualizarPrefijo(mskdCURP, prefijo);
-            }
+                string prefijo = GenerarRFCBasico(txtNombre.Text, txtApellidoPaterno.Text, txtApellidoMaterno.Text);
 
-            _autogenerando = false;
+                ActualizarPrefijo(mskdRFC, prefijo, ref _prefijoRFCAutogenerado);
+                ActualizarPrefijo(mskdCURP, prefijo, ref _prefijoCURPAutogenerado);
+            }
+            finally
+            {
+                _autogenerando = false;
+            }
         }
 
         private void AutoGenerarEmailEmpresa()
         {
-            if (_estadoActual != EstadoUI.Edicion) return;
-            if (!int.TryParse(txtIDActual.Text, out int id)) return;
-            if (_empleados.Any(x => x.Id == id)) return; // solo en alta nueva
+            // Conservar los datos procedentes de BD.
+            if (_altaDesdeBD != null)
+                return;
+
+            if (_estadoActual != EstadoUI.Edicion || _restaurandoVistaEmpleado || _empleados == null)
+            {
+                return;
+            }
+
+            if (!int.TryParse(txtIDActual.Text, out int id))
+                return;
+
+            // Solo sugerir correos durante un alta manual.
+            if (_empleados.Any(x => x.Id == id))
+                return;
 
             string primerNombre = LimpiarTextoEmail(txtNombre.Text.Trim().Split(' ').FirstOrDefault() ?? "");
-            string apP = LimpiarTextoEmail(txtApellidoPaterno.Text.Trim().Split(' ').FirstOrDefault() ?? "");
+            string apellido = LimpiarTextoEmail(txtApellidoPaterno.Text.Trim().Split(' ').FirstOrDefault() ?? "");
+            string actual = txtEmailEmpresa.Text.Trim();
 
-            if (string.IsNullOrWhiteSpace(primerNombre) || string.IsNullOrWhiteSpace(apP)) return;
+            bool contieneSugerencia = !string.IsNullOrEmpty(_correoEmpresaSugerido) && string.Equals(actual, _correoEmpresaSugerido, StringComparison.OrdinalIgnoreCase);
 
-            string emailGenerado = $"{primerNombre}.{apP}@grupo-sacmag.com.mx";
-            string actual = txtEmailEmpresa.Text.Trim().ToLower();
-            bool campoVacio = string.IsNullOrWhiteSpace(actual);
-            bool tieneGenerado = _emailEmpresaAutogenerado && actual.EndsWith("@grupo-sacmag.com.mx");
+            // Respetar correos escritos manualmente.
+            if (actual.Length > 0 && !contieneSugerencia)
+            {
+                _correoEmpresaSugerido = "";
+                return;
+            }
 
-            if (!campoVacio && !tieneGenerado) return;
-            if (string.Equals(actual, emailGenerado.ToLower(), StringComparison.OrdinalIgnoreCase)) return;
+            if (string.IsNullOrWhiteSpace(primerNombre) || string.IsNullOrWhiteSpace(apellido))
+            {
+                if (contieneSugerencia)
+                    txtEmailEmpresa.Clear();
 
-            txtEmailEmpresa.Text = emailGenerado;
-            _emailEmpresaAutogenerado = true;
+                _correoEmpresaSugerido = "";
+                return;
+            }
 
-            MessageBox.Show($"Se generó automáticamente el correo empresarial:\n\n" + $"   {emailGenerado}\n\nVerifique que sea el correo oficial asignado antes de guardar.\n" +
-                "Puede editarlo directamente en el campo.", "Correo empresarial generado", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            string sugerencia = $"{primerNombre}.{apellido}@";
+
+            if (actual == sugerencia)
+                return;
+
+            _correoEmpresaSugerido = sugerencia;
+
+            txtEmailEmpresa.Text = sugerencia;
+            txtEmailEmpresa.SelectionStart = txtEmailEmpresa.TextLength;
+            txtEmailEmpresa.SelectionLength = 0;
         }
 
         private static string GenerarRFCBasico(string nombre, string apP, string apM)
         {
-            nombre = LimpiarTexto(nombre);
-            apP = LimpiarTexto(apP);
-            apM = LimpiarTexto(apM);
+            nombre = LimpiarTexto(nombre ?? "");
+            apP = LimpiarTexto(apP ?? "");
+            apM = LimpiarTexto(apM ?? "");
 
-            if (string.IsNullOrWhiteSpace(nombre) || string.IsNullOrWhiteSpace(apP) || string.IsNullOrWhiteSpace(apM)) return "";
-
-            string nombreUsado = nombre.Split(' ')[0];
-            if (nombreUsado is "JOSE" or "MARIA")
+            if (string.IsNullOrWhiteSpace(nombre) || string.IsNullOrWhiteSpace(apP) || string.IsNullOrWhiteSpace(apM))
             {
-                var partes = nombre.Split(' ');
-                if (partes.Length > 1) nombreUsado = partes[1];
+                return "";
             }
 
-            return $"{apP[0]}{ObtenerVocalInterna(apP)}{apM[0]}{nombreUsado[0]}";
+            string[] nombres = nombre.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+            if (nombres.Length == 0)
+                return "";
+
+            string nombreUsado = nombres[0];
+
+            // Considerar nombres compuestos comunes.
+            if (nombres.Length > 1 && (nombreUsado == "JOSE" || nombreUsado == "MARIA"))
+            {
+                nombreUsado = nombres[1];
+            }
+
+            string prefijo = $"{apP[0]}" + $"{ObtenerVocalInterna(apP)}" + $"{apM[0]}" + $"{nombreUsado[0]}";
+
+            // Generar solamente una sugerencia alfabética.
+            return Regex.IsMatch(prefijo, @"^[A-Z]{4}$") ? prefijo : "";
         }
 
         private static string ObtenerVocalInterna(string texto)
@@ -2036,23 +2638,44 @@ namespace NOMINA_2025
             return Regex.Replace(texto.ToLower().Trim().Replace("á", "a").Replace("é", "e").Replace("í", "i").Replace("ó", "o").Replace("ú", "u").Replace("ü", "u").Replace("ñ", "n"), @"[^a-z0-9]", "");
         }
 
-        private void ActualizarPrefijo(MaskedTextBox mtb, string nuevoPrefijo)
+        private void ActualizarPrefijo(MaskedTextBox campo, string nuevoPrefijo, ref string prefijoAnterior)
         {
-            string actual = mtb.Text ?? "";
-            string resto = actual.Length > 4 ? actual[4..] : "";
-            string nuevo = nuevoPrefijo + resto;
+            string actual = (campo.Text ?? "").Trim();
 
-            if (mtb.Text == nuevo) return;
+            bool campoVacio = string.IsNullOrWhiteSpace(actual);
+            bool contieneSoloPrefijoAutomatico = !string.IsNullOrWhiteSpace(prefijoAnterior) && string.Equals(actual, prefijoAnterior, StringComparison.OrdinalIgnoreCase);
 
-            mtb.Text = nuevo;
-            mtb.SelectionStart = Math.Min(nuevoPrefijo.Length, mtb.Text.Length);
-            mtb.SelectionLength = 0;
+            // No sustituir información escrita por el usuario.
+            if (!campoVacio && !contieneSoloPrefijoAutomatico)
+            {
+                prefijoAnterior = "";
+                return;
+            }
+
+            // Limpiar una sugerencia que ya no puede calcularse.
+            if (nuevoPrefijo.Length != 4)
+            {
+                if (contieneSoloPrefijoAutomatico)
+                {
+                    campo.Text = "";
+                }
+
+                prefijoAnterior = "";
+                return;
+            }
+
+            campo.Text = nuevoPrefijo;
+            prefijoAnterior = nuevoPrefijo;
         }
 
         // ── Helpers de formulario ─────────────────────────────────────────
 
         private void LimpiarFormulario()
         {
+            _altaDesdeBD = null;
+            _prefijoRFCAutogenerado = "";
+            _prefijoCURPAutogenerado = "";
+
             // ── Datos generales ───────────────────────────────────────────────
             txtIDActual.Text = "";
             txtNombre.Text = "";
@@ -2125,31 +2748,12 @@ namespace NOMINA_2025
             chckbCorreoPersonal.Checked = false;
 
             lblFechaUltimaMod.Text = "Sin modificaciones registradas";
-            _emailEmpresaAutogenerado = false;
+            _correoEmpresaSugerido = "";
 
             RestaurarLabels();
         }
 
         private int ObtenerSiguienteId() => _empleados.Count == 0 ? 1 : _empleados.Max(e => e.Id) + 1;
-
-        private bool IntentoBorrarDatosGenerales()
-        {
-            bool FueBorrado(Control control)
-            {
-                if (!_originalValues.TryGetValue(control, out string valorAnterior))
-                {
-                    return false;
-                }
-
-                return !string.IsNullOrWhiteSpace(valorAnterior) && string.IsNullOrWhiteSpace(GetControlValue(control));
-            }
-
-            // Evitar que se eliminen identificadores que ya existían en el expediente.
-            return FueBorrado(mskdRFC) || FueBorrado(mskdCURP) || FueBorrado(mskdNSS);
-        }
-
-        private bool DatosGeneralesInvalidos() => string.IsNullOrWhiteSpace(txtNombre.Text) || string.IsNullOrWhiteSpace(txtApellidoPaterno.Text) ||
-            string.IsNullOrWhiteSpace(txtApellidoMaterno.Text);
 
         private void MostrarCampoFechaBaja(bool visible, bool editable = false)
         {
@@ -2175,8 +2779,9 @@ namespace NOMINA_2025
 
         private void ConfigurarRangoFechaBaja()
         {
-            DateTime hoy = DateTime.Today;
+            dtpFechaBaja.CustomFormat = "dd/MM/yyyy";
 
+            DateTime hoy = DateTime.Today;
             dtpFechaBaja.MinDate = hoy - MARGEN_FECHA_BAJA;
             dtpFechaBaja.MaxDate = hoy + MARGEN_FECHA_BAJA;
             dtpFechaBaja.Value = hoy;
@@ -2184,6 +2789,8 @@ namespace NOMINA_2025
 
         private void ConfigurarRangoNuevoIngreso()
         {
+            dtpFechaIngreso.CustomFormat = "dd/MM/yyyy";
+
             DateTime hoy = DateTime.Today;
             dtpFechaIngreso.MinDate = hoy - MARGEN_FECHA_INGRESO;
             dtpFechaIngreso.MaxDate = hoy + MARGEN_FECHA_INGRESO;
@@ -2199,112 +2806,90 @@ namespace NOMINA_2025
         // ── Restricciones de campos ───────────────────────────────────────
         private void AplicarRestriccionesCampos()
         {
-            try
+            void OnKeyPress(Control c, KeyPressEventHandler h)
             {
-                // Nombres descriptivos en lugar de KP, TC, LV de una letra
-                void OnKeyPress(Control c, KeyPressEventHandler h)
-                {
-                    if (c == null) return;
-                    c.KeyPress -= h; c.KeyPress += h;
-                }
-                void OnTextChanged(Control c, EventHandler h)
-                {
-                    if (c == null) return;
-                    c.TextChanged -= h; c.TextChanged += h;
-                }
-                void OnLeave(Control c, EventHandler h)
-                {
-                    if (c == null) return;
-                    c.Leave -= h; c.Leave += h;
-                }
+                if (c == null) return;
 
-                if (txtCP != null)
-                {
-                    txtCP.MaxLength = 5;
-                    txtCP.KeyPress += SoloNumeros_KeyPress;
-                }
-
-                if (mskdNSS is MaskedTextBox mNss)
-                {
-                    mNss.Mask = "00000000000";
-                    mNss.TextMaskFormat = MaskFormat.ExcludePromptAndLiterals;
-                    OnLeave(mNss, ValidarMaskedAlSalir);
-                }
-
-                foreach (var (mtb, mask) in new[]
-                {
-                    (mskdTelFijo,  "0000000000"),
-                    (mskdTelMovil, "0000000000"),
-                    (mskdBANAMEX,  "0000000000000000")
-                })
-                {
-                    if (mtb is MaskedTextBox m)
-                    {
-                        m.Mask = mask;
-                        m.TextMaskFormat = MaskFormat.ExcludePromptAndLiterals;
-                        OnLeave(m, ValidarMaskedAlSalir);
-                    }
-                }
-
-                OnKeyPress(mskdRFC, SoloAlfaNum_KeyPress);
-                OnLeave(mskdRFC, ValidarRFCAlSalir);
-                OnKeyPress(mskdCURP, SoloAlfaNum_KeyPress);
-                OnLeave(mskdCURP, ValidarCURPAlSalir);
-
-                if (txtTelEmpr != null)
-                {
-                    txtTelEmpr.MaxLength = 10; txtTelEmpr.Tag = 10;
-                    OnKeyPress(txtTelEmpr, SoloNumerosConMax_KeyPress);
-                }
-                if (txtExt != null)
-                {
-                    txtExt.MaxLength = 5; txtExt.Tag = 5;
-                    OnKeyPress(txtExt, SoloNumerosConMax_KeyPress);
-                }
-
-                OnKeyPress(mskdtxtLADATel, SoloNumeros_KeyPress);
-
-                foreach (var c in new Control[]
-                    { txtNombre, txtApellidoPaterno, txtApellidoMaterno, txtRegimen })
-                    OnKeyPress(c, SoloLetras_KeyPress);
-
-                foreach (var c in new Control[]
-                    { txtEstado, txtMunicipio, txtColonia, txtReferencias,
-                      txtActividadEcon })
-                    OnKeyPress(c, SoloAlfaNumEspacio_KeyPress);
-
-                foreach (var c in new Control[]
-                    { txtIngresoDiarioNormal, txtViaticosDiarios, txtOtrosDiarios })
-                    OnKeyPress(c, ValidarCampoDecimal);
-
-                txtSalarioDiarioIntegrado.ReadOnly = true;
-                txtISRMensual.ReadOnly = true;
-
-                OnLeave(txtCorreoElectronicoPersonal, ValidarEmailAlSalir);
-                OnLeave(txtEmailEmpresa, ValidarEmailAlSalir);
-
-                // Recálculo automático SDI/ISR al cambiar ingresos
-                foreach (var c in new Control[]
-                    { txtIngresoDiarioNormal, txtViaticosDiarios, txtOtrosDiarios })
-                    OnTextChanged(c, RecalcularSalarios);
-
-                OnLeave(txtApellidoPaterno, (s, ev) =>
-                {
-                    if (_estadoActual == EstadoUI.Edicion)
-                        AutoGenerarEmailEmpresa();
-                });
-
-                // Recálculo también al cambiar fecha de alta (afecta antigüedad → factor SDI)
-                if (dtpFechaIngreso != null)
-                {
-                    dtpFechaIngreso.ValueChanged -= RecalcularSalarios;
-                    dtpFechaIngreso.ValueChanged += RecalcularSalarios;
-
-                    dtpFechaIngreso.ValueChanged -= dtpFechaIngreso_ValueChanged_ActualizarAntiguedad;
-                    dtpFechaIngreso.ValueChanged += dtpFechaIngreso_ValueChanged_ActualizarAntiguedad;
-                }
+                c.KeyPress -= h;
+                c.KeyPress += h;
             }
-            catch { /* defensivo */ }
+
+            void OnTextChanged(Control c, EventHandler h)
+            {
+                if (c == null) return;
+
+                c.TextChanged -= h;
+                c.TextChanged += h;
+            }
+
+            void OnLeave(Control c, EventHandler h)
+            {
+                if (c == null) return;
+
+                c.Leave -= h;
+                c.Leave += h;
+            }
+
+            // No bloquear identificadores ni datos de contacto.
+            txtCP.KeyPress -= SoloNumeros_KeyPress;
+
+            mskdRFC.KeyPress -= SoloAlfaNum_KeyPress;
+            mskdCURP.KeyPress -= SoloAlfaNum_KeyPress;
+
+            txtTelEmpr.KeyPress -= SoloNumerosConMax_KeyPress;
+            txtExt.KeyPress -= SoloNumerosConMax_KeyPress;
+
+            mskdRFC.Leave -= ValidarRFCAlSalir;
+            mskdCURP.Leave -= ValidarCURPAlSalir;
+
+            foreach (var campo in new[]
+            {
+                mskdNSS,
+                mskdTelFijo,
+                mskdTelMovil,
+                mskdBANAMEX
+            })
+            {
+                campo.Leave -= ValidarMaskedAlSalir;
+            }
+
+            txtCorreoElectronicoPersonal.Leave -= ValidarEmailAlSalir;
+            txtEmailEmpresa.Leave -= ValidarEmailAlSalir;
+
+            // Conservar restricciones ajenas a esta intervención.
+            OnKeyPress(mskdtxtLADATel, SoloNumeros_KeyPress);
+
+            foreach (var c in new Control[] { txtNombre, txtApellidoPaterno, txtApellidoMaterno, txtRegimen })
+            {
+                OnKeyPress(c, SoloLetras_KeyPress);
+            }
+
+            foreach (var c in new Control[] { txtEstado, txtMunicipio, txtColonia, txtReferencias, txtActividadEcon })
+            {
+                OnKeyPress(c, SoloAlfaNumEspacio_KeyPress);
+            }
+
+            // Validación estricta de importes.
+            foreach (var campo in new[] { txtIngresoDiarioNormal, txtViaticosDiarios, txtOtrosDiarios })
+            {
+                _ultimoTextoIngreso[campo] = campo.Text;
+
+                OnKeyPress(campo, ValidarCampoDecimal);
+
+                campo.TextChanged -= RecalcularSalarios;
+
+                OnTextChanged(campo, ValidarCambioIngreso);
+            }
+
+            txtSalarioDiarioIntegrado.ReadOnly = true;
+            txtISRMensual.ReadOnly = true;
+
+            // Conservar el cálculo por fecha de ingreso.
+            dtpFechaIngreso.ValueChanged -= RecalcularSalarios;
+            dtpFechaIngreso.ValueChanged += RecalcularSalarios;
+
+            dtpFechaIngreso.ValueChanged -= dtpFechaIngreso_ValueChanged_ActualizarAntiguedad;
+            dtpFechaIngreso.ValueChanged += dtpFechaIngreso_ValueChanged_ActualizarAntiguedad;
         }
 
         private void dtpFechaIngreso_ValueChanged_ActualizarAntiguedad(object sender, EventArgs e)
@@ -2355,18 +2940,49 @@ namespace NOMINA_2025
 
         // ── Helpers de validación ─────────────────────────────────────────
 
-        private static bool ValidarRFC(string rfc) => Regex.IsMatch(rfc.ToUpper(), @"^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$");
-        private static bool ValidarCURP(string curp) => Regex.IsMatch(curp.ToUpper(), @"^[A-Z][AEIOU][A-Z]{2}\d{6}[HM][A-Z]{5}[A-Z0-9]\d$");
-        private static bool ValidarTelefono(string t) => Regex.IsMatch(t, @"^\d{10}$");
-        private static bool ValidarNumTarjeta(string c) => Regex.IsMatch(c, @"^\d{16}$");
-        private static bool ValidarEmail(string e) => Regex.IsMatch(e, @"^[^@\s]+@[^@\s]+\.[^@\s]+$");
+        private static bool ValidarRFC(string rfc)
+        {
+            return Regex.IsMatch((rfc ?? "").Trim().ToUpperInvariant(), @"^[A-ZÑ&]{4}[0-9]{6}[A-Z0-9]{3}$");
+        }
+
+        private static bool ValidarCURP(string curp)
+        {
+            return Regex.IsMatch((curp ?? "").Trim().ToUpperInvariant(), @"^[A-Z]{4}[0-9]{6}[A-Z]{6}[A-Z0-9][0-9]$");
+        }
+
+        private static bool ValidarTelefono(string telefono)
+        {
+            return Regex.IsMatch(telefono ?? "", @"^[0-9]{10}$");
+        }
+
+        private static bool ValidarNumTarjeta(string tarjeta)
+        {
+            return Regex.IsMatch(tarjeta ?? "", @"^[0-9]{16}$");
+        }
+
+        private static bool ValidarEmail(string email)
+        {
+            return Regex.IsMatch(email ?? "", @"^[^@\s]+@[^@\s]+\.[^@\s]+$");
+        }
         private static bool EsVacioOGuion(string valor) => string.IsNullOrWhiteSpace(valor) || valor.Trim() == "-";
         private string GetControlValue(Control ctrl)
         {
-            if (ctrl == null) return string.Empty;
-            if (ctrl is MaskedTextBox mb)
-                return (mb.Text ?? "").Replace(" ", "").Replace("_", "").Trim();
-            return (ctrl.Text ?? "").Trim();
+            if (ctrl == null)
+                return string.Empty;
+
+            string valor = (ctrl.Text ?? "").Trim();
+
+            if (ctrl == mskdRFC || ctrl == mskdCURP)
+            {
+                return valor.ToUpperInvariant();
+            }
+
+            if (ctrl is MaskedTextBox mb && !string.IsNullOrEmpty(mb.Mask))
+            {
+                return valor.Replace(" ", "").Replace("_", "").Trim();
+            }
+
+            return valor;
         }
 
         private bool CoincideBusquedaEmpleado(EmpleadoCompleto emp, string busqueda)
@@ -2445,8 +3061,15 @@ namespace NOMINA_2025
 
         private void SoloLetras_KeyPress(object sender, KeyPressEventArgs e)
         {
-            if (char.IsControl(e.KeyChar)) return;
-            if (!char.IsLetter(e.KeyChar) && e.KeyChar != ' ') e.Handled = true;
+            if (char.IsControl(e.KeyChar))
+                return;
+
+            if (char.IsLetter(e.KeyChar) || e.KeyChar == ' ' || e.KeyChar == '-' || e.KeyChar == '\'' || e.KeyChar == '’')
+            {
+                return;
+            }
+
+            e.Handled = true;
         }
 
         private void SoloAlfaNum_KeyPress(object sender, KeyPressEventArgs e)
@@ -2462,62 +3085,123 @@ namespace NOMINA_2025
                 e.Handled = true;
         }
 
+        private static bool EsTextoIngresoPermitido(string texto)
+        {
+            texto ??= "";
+
+            string patron =
+                @"^[0-9]*(\.[0-9]{0," +
+                DECIMALES_CAPTURA_INGRESO +
+                "})?$";
+
+            if (!Regex.IsMatch(texto, patron))
+                return false;
+
+            // Estados intermedios durante la escritura.
+            if (texto == "" || texto == ".")
+                return true;
+
+            return decimal.TryParse(
+                texto,
+                NumberStyles.AllowDecimalPoint,
+                CultureInfo.InvariantCulture,
+                out decimal importe)
+                && importe <= MAXIMO_INGRESO_CAPTURA;
+        }
+
+        private static bool TryParseIngresoCaptura(string texto, out decimal valor)
+        {
+            valor = 0m;
+            texto ??= "";
+
+            if (texto.Length == 0)
+                return true;
+
+            if (!EsTextoIngresoPermitido(texto) || texto == "." || texto.EndsWith("."))
+            {
+                return false;
+            }
+
+            return decimal.TryParse(texto, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out valor);
+        }
+
         private void ValidarCampoDecimal(object sender, KeyPressEventArgs e)
         {
-            if (!(sender is System.Windows.Forms.TextBox txt))
+            if (sender is not TextBox txt)
                 return;
 
             if (char.IsControl(e.KeyChar))
                 return;
 
-            if (char.IsDigit(e.KeyChar))
+            // Evaluar el resultado real de la escritura.
+            string textoNuevo = txt.Text.Remove(txt.SelectionStart, txt.SelectionLength).Insert(txt.SelectionStart, e.KeyChar.ToString());
+            e.Handled = !EsTextoIngresoPermitido(textoNuevo);
+        }
+
+        private void ValidarCambioIngreso(object sender, EventArgs e)
+        {
+            if (sender is not TextBox txt || _corrigiendoIngreso)
             {
-                string texto = txt.Text ?? "";
-                int sepIndex = texto.IndexOfAny(new[] { '.', ',' });
-
-                if (sepIndex >= 0 && txt.SelectionLength == 0)
-                {
-                    int cursor = txt.SelectionStart;
-
-                    if (cursor > sepIndex)
-                    {
-                        int decimalesActuales = texto.Length - sepIndex - 1;
-
-                        if (decimalesActuales >= DECIMALES_CURRENCY_VB6)
-                        {
-                            e.Handled = true;
-                            return;
-                        }
-                    }
-                }
-
                 return;
             }
 
-            if (e.KeyChar == '.' || e.KeyChar == ',')
+            string textoActual = txt.Text ?? "";
+
+            // Respetar valores históricos durante la carga.
+            if (_restaurandoVistaEmpleado || _estadoActual != EstadoUI.Edicion || txt.ReadOnly)
             {
-                string texto = txt.Text ?? "";
-                bool yaTieneSeparador = texto.Contains('.') || texto.Contains(',');
-
-                if (yaTieneSeparador && txt.SelectionLength == 0)
-                {
-                    e.Handled = true;
-                    return;
-                }
-
+                _ultimoTextoIngreso[txt] = textoActual;
                 return;
             }
 
-            e.Handled = true;
+            bool esOriginal = _originalValues.TryGetValue(txt, out string original) && string.Equals(textoActual, original, StringComparison.Ordinal);
+
+            if (EsTextoIngresoPermitido(textoActual) || esOriginal)
+            {
+                _ultimoTextoIngreso[txt] = textoActual;
+                RecalcularSalarios(sender, e);
+                return;
+            }
+
+            // Rechazar texto incorrecto pegado o escrito.
+            string anterior = _ultimoTextoIngreso.TryGetValue(txt, out string ultimo) ? ultimo : "";
+
+            int posicion = txt.SelectionStart;
+
+            _corrigiendoIngreso = true;
+
+            try
+            {
+                txt.Text = anterior;
+                txt.SelectionStart = Math.Min(posicion, txt.TextLength);
+            }
+            finally
+            {
+                _corrigiendoIngreso = false;
+            }
         }
 
         private void ConvertirMayusculas(object sender, EventArgs e)
         {
-            var txt = sender as System.Windows.Forms.TextBox;
-            if (txt == null) return;
-            int pos = txt.SelectionStart;
-            string m = txt.Text.ToUpper();
-            if (txt.Text != m) { txt.Text = m; txt.SelectionStart = pos; }
+            if (_estadoActual != EstadoUI.Edicion || _restaurandoVistaEmpleado)
+            {
+                return;
+            }
+
+            if (sender is not TextBox txt || txt.ReadOnly)
+            {
+                return;
+            }
+
+            int posicion = txt.SelectionStart;
+
+            string mayusculas = txt.Text.ToUpperInvariant();
+
+            if (txt.Text != mayusculas)
+            {
+                txt.Text = mayusculas;
+                txt.SelectionStart = Math.Min(posicion, txt.Text.Length);
+            }
         }
 
         // ── Helpers de cursor y ToUpper ───────────────────────────────────
@@ -2544,8 +3228,27 @@ namespace NOMINA_2025
 
         private void TextBox_Leave_ToUpper(object sender, EventArgs e)
         {
-            if (sender is System.Windows.Forms.TextBox txt)
-                txt.Text = txt.Text.ToUpper().Trim();
+            if (_estadoActual != EstadoUI.Edicion || _restaurandoVistaEmpleado)
+            {
+                return;
+            }
+
+            if (sender is not TextBox txt || txt.ReadOnly)
+            {
+                return;
+            }
+
+            // No modificar campos que permanecen intactos.
+            if (!ValorCambio(txt))
+                return;
+
+            // Conservar los correos electrónicos.
+            if (txt == txtCorreoElectronicoPersonal || txt == txtEmailEmpresa)
+            {
+                return;
+            }
+
+            txt.Text = txt.Text.ToUpperInvariant().Trim();
         }
 
         private void AplicarToUpperRecursivo(Control control)
@@ -2561,7 +3264,6 @@ namespace NOMINA_2025
         }
 
         // ── TabIndex ──────────────────────────────────────────────────────
-
         private void ConfigurarTabIndex()
         {
             var orden = new Control[]
@@ -2587,15 +3289,181 @@ namespace NOMINA_2025
             if (dgvEditPersonal != null) dgvEditPersonal.TabIndex = idx++;
         }
 
+        private Control[] ObtenerOrdenCaptura()
+        {
+            return new Control[]
+            {
+                // Identificación.
+                txtNombre,
+                txtApellidoPaterno,
+                txtApellidoMaterno,
+                mskdCURP,
+                mskdRFC,
+                mskdNSS,
+                mskdBANAMEX,
+
+                // Fechas laborales.
+                dtpFechaIngreso,
+                dtpFechaBaja,
+
+                // Ingresos.
+                txtIngresoDiarioNormal,
+                txtViaticosDiarios,
+                txtOtrosDiarios,
+                txtSalarioDiarioIntegrado,
+                txtISRMensual,
+
+                // Domicilio.
+                txtEstado,
+                txtMunicipio,
+                txtCP,
+                txtColonia,
+                txtCiudad,
+                txtDireccionCompleta,
+                mskdtxtNoExterior,
+                mskdtxtNoInterior,
+                txtReferencias,
+                txtDepartamento,
+
+                // Contacto personal.
+                txtCorreoElectronicoPersonal,
+                mskdtxtLADATel,
+                mskdTelFijo,
+                mskdTelMovil,
+                chckbCorreoPersonal,
+
+                // Contacto empresarial.
+                txtEmailEmpresa,
+                txtTelEmpr,
+                txtExt,
+                chckbCorreoEmpresa,
+
+                // Información fiscal.
+                txtActividadEcon,
+                txtRegimen,
+                txtPuesto,
+                linklblSAT,
+
+                // Operaciones.
+                btnDarDeBajaEmpleado,
+                btnReingresoEmpleado,
+                btnGuardarCambios,
+                btnCancelarCambios
+            };
+        }
+
+        protected override bool ProcessDialogKey(Keys keyData)
+        {
+            bool tabAdelante = keyData == Keys.Tab;
+            bool tabAtras = keyData == (Keys.Shift | Keys.Tab);
+
+            if (_estadoActual != EstadoUI.Edicion || (!tabAdelante && !tabAtras))
+            {
+                return base.ProcessDialogKey(keyData);
+            }
+
+            var campos = ObtenerOrdenCaptura().Where(c => c != null && c.Visible && c.Enabled && c.CanFocus && !(c is TextBoxBase txt && txt.ReadOnly)).ToList();
+
+            if (campos.Count == 0)
+                return base.ProcessDialogKey(keyData);
+
+            int indiceActual = campos.FindIndex(c => c.ContainsFocus);
+            int siguiente;
+
+            if (indiceActual < 0)
+            {
+                siguiente = tabAdelante ? 0 : campos.Count - 1;
+            }
+            else
+            {
+                siguiente = tabAdelante ? (indiceActual + 1) % campos.Count : (indiceActual - 1 + campos.Count) % campos.Count;
+            }
+
+            Control destino = campos[siguiente];
+
+            if (!destino.Focus())
+                return base.ProcessDialogKey(keyData);
+
+            PosicionarCursorCaptura(destino);
+
+            return true;
+        }
+
+        private void PosicionarCursorCaptura(Control control)
+        {
+            if (control != mskdRFC && control != mskdCURP && control != txtEmailEmpresa)
+            {
+                return;
+            }
+
+            if (control is not TextBoxBase campo || campo.ReadOnly)
+            {
+                return;
+            }
+
+            campo.SelectionStart = campo.Text.Length;
+            campo.SelectionLength = 0;
+        }
+
+        private static string FormatearDiasAcumulados(int dias)
+        {
+            if (dias <= 0)
+                return "0 días";
+
+            // Equivalencia aproximada para presentación.
+            int anios = dias / 365;
+            int restantes = dias % 365;
+
+            int meses = restantes / 30;
+            int diasRestantes = restantes % 30;
+
+            var partes = new List<string>();
+
+            if (anios > 0)
+                partes.Add($"{anios} a");
+
+            if (meses > 0)
+                partes.Add($"{meses} m");
+
+            if (diasRestantes > 0)
+                partes.Add($"{diasRestantes} d");
+
+            return string.Join(", ", partes);
+        }
+
         private void ActualizarAntiguedadEmpleado()
         {
             if (lblAntiguedadDelEmpleado == null)
                 return;
 
-            DateTime fechaAlta = dtpFechaIngreso.Value.Date;
-            DateTime fechaCorte = DateTime.Today;
+            var empleado = ObtenerEmpleadoActual();
 
-            lblAntiguedadDelEmpleado.Text = FormatearAntiguedad(fechaAlta, fechaCorte);
+            if (empleado == null)
+            {
+                bool altaNueva = _estadoActual == EstadoUI.Edicion && int.TryParse(txtIDActual.Text, out int id) && id > 0;
+
+                if (!altaNueva)
+                {
+                    lblAntiguedadDelEmpleado.Text = "—";
+                    return;
+                }
+
+                DateTime alta = dtpFechaIngreso.Value.Date;
+
+                int dias = alta <= DateTime.Today ? (DateTime.Today - alta).Days + 1 : 0;
+
+                lblAntiguedadDelEmpleado.Text = FormatearDiasAcumulados(dias);
+
+                return;
+            }
+
+            if (!TryCalcularAntiguedadEfectiva(empleado, DateTime.Today, out int diasAcumulados, out _))
+            {
+                lblAntiguedadDelEmpleado.Text = "Por revisar";
+                return;
+            }
+
+            lblAntiguedadDelEmpleado.Text = FormatearDiasAcumulados(diasAcumulados);
         }
 
         private static string FormatearAntiguedad(DateTime fechaAlta, DateTime fechaCorte)
@@ -2640,8 +3508,165 @@ namespace NOMINA_2025
             return string.Join(", ", partes) + ".";
         }
 
+        private void AjustarAntiguedadReconocida()
+        {
+            var empleado = ObtenerEmpleadoActual();
+
+            if (empleado == null || _estadoActual != EstadoUI.Lectura || _consultandoBD)
+            {
+                return;
+            }
+
+            var registro = _personalService.DatosEmpresa.personal.FirstOrDefault(e => e.idEmpleado == empleado.Id);
+            var ultimoPeriodo = registro?.historial_laboral?.LastOrDefault();
+
+            if (ultimoPeriodo == null || !TryLeerFechaLaboral(ultimoPeriodo.fecha_alta, out DateTime inicioPeriodo) || inicioPeriodo > DateTime.Today || inicioPeriodo < DateTimePicker.MinimumDateTime)
+            {
+                MessageBox.Show(this, "No existe un periodo laboral aplicable.", "Antigüedad", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (!TryCalcularAntiguedadEfectiva(empleado, DateTime.Today, out int diasEfectivos, out _))
+            {
+                MessageBox.Show(this, "Debe revisar el historial laboral antes de ajustar la antigüedad.", "Antigüedad", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            bool reconocimientoValido = TryCalcularAntiguedadReconocida(empleado, DateTime.Today, out int reconocidos, out string modo);
+
+            using var ventana = new FormAjusteAntiguedad();
+
+            ventana.CargarDatos(empleado.Id, $"{empleado.Nombre} " + $"{empleado.ApellidoP} " + $"{empleado.ApellidoM}", ultimoPeriodo.idPeriodo, inicioPeriodo, diasEfectivos,
+                reconocimientoValido ? reconocidos : diasEfectivos, modo != "MANUAL", fecha => { bool valido = TryCalcularAntiguedadReconocida(empleado, fecha, out int dias, out _);
+                    return valido ? (int?)dias : null; });
+
+            if (ventana.ShowDialog(this) != DialogResult.OK || ventana.Ajuste == null)
+            {
+                return;
+            }
+
+            GuardarAjusteAntiguedad( empleado, ventana.Ajuste);
+        }
+
+        private void GuardarAjusteAntiguedad(EmpleadoCompleto empleado, RuepAntiguedadReconocida ajuste)
+        {
+            if (empleado == null || ajuste == null)
+                return;
+
+            int idEmpleado = empleado.Id;
+
+            try
+            {
+                empleado.AntiguedadReconocida = ajuste;
+                empleado.FechaUltimaMod = DateTime.Now.ToString("dd/MM/yyyy");
+                empleado.ModificadoPor = Environment.UserName;
+
+                _personalService.GuardarCambios();
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    // Recuperar el estado real del archivo.
+                    _personalService = new RuepService(RutaRUEP);
+                    _empleados = _personalService.ObtenerTodos();
+                    _empleadosFiltrados = new List<EmpleadoCompleto>(_empleados);
+
+                    RefrescarExpedienteVisible(idEmpleado);
+                }
+                catch (Exception exRecarga)
+                {
+                    MessageBox.Show("No fue posible recuperar el expediente.\n\n" + exRecarga.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    Close();
+                    return;
+                }
+
+                MessageBox.Show("No fue posible confirmar el ajuste.\n\n" + ex.Message + "\n\nSe recuperó la información almacenada.", "Antigüedad", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+
+                return;
+            }
+
+            HuboCambios = true;
+
+            RefrescarExpedienteVisible(idEmpleado);
+            MessageBox.Show("Antigüedad reconocida actualizada correctamente.", "Antigüedad", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+
+        private void MostrarDetalleAntiguedad()
+        {
+            var empleado = ObtenerEmpleadoActual();
+
+            if (empleado == null)
+                return;
+
+            DateTime corte = DateTime.Today;
+
+            if (!TryCalcularAntiguedadEfectiva(empleado, corte, out int diasEfectivos, out string detalle))
+            {
+                MessageBox.Show(detalle, "Historial laboral", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            bool reconocimientoValido = TryCalcularAntiguedadReconocida(empleado, corte, out int reconocidos, out string modo);
+
+            string mensaje = $"Empleado: {empleado.Id}\n" + $"{empleado.ApellidoP} " + $"{empleado.ApellidoM} " + $"{empleado.Nombre}\n\n" +
+                "La antigüedad efectiva considera los periodos laborales registrados, excluyendo interrupciones.\n\n" + detalle + $"\n\nAntigüedad efectiva: {diasEfectivos} días." +
+                $"\nEquivalencia: {FormatearDiasAcumulados(diasEfectivos)}";
+
+            if (reconocimientoValido)
+            {
+                mensaje += $"\n\nAntigüedad reconocida: {reconocidos} días." + $"\nEquivalencia: {FormatearDiasAcumulados(reconocidos)}" + $"\nModo: {modo}";
+            }
+            else
+            {
+                mensaje += "\n\nAntigüedad reconocida: pendiente de revisión.";
+            }
+
+            if (modo == "MANUAL")
+            {
+                mensaje += $"\nMotivo: {empleado.AntiguedadReconocida.motivo}";
+            }
+
+            mensaje += $"\n\nFecha de corte: {corte:dd/MM/yyyy}";
+
+            MessageBox.Show(mensaje, "Antigüedad del empleado", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private bool ValidarFechaBajaEmpleado(EmpleadoCompleto empleado, DateTime fechaBaja)
+        {
+            if (empleado == null || !EmpleadoEstaActivo(empleado))
+            {
+                MessageBox.Show("No existe un periodo laboral activo.", "Baja no aplicable", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+
+                return false;
+            }
+
+            if (!TryLeerFechaLaboral(FechaAltaPeriodoVigente(empleado), out DateTime fechaAlta))
+            {
+                MessageBox.Show("El empleado no tiene una fecha válida de inicio del periodo laboral vigente.", "Fecha de alta incorrecta", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+
+                return false;
+            }
+
+            if (fechaBaja.Date < fechaAlta.Date)
+            {
+                MessageBox.Show("La fecha de baja no puede ser anterior al inicio del periodo laboral vigente.\n\n" + $"Fecha de alta: {fechaAlta:dd/MM/yyyy}",
+                    "Fecha de baja incorrecta", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+
+                return false;
+            }
+
+            return true;
+        }
+
         private void PrepararBajaConfirmada(DateTime fechaBaja, bool editable)
         {
+            var empleado = ObtenerEmpleadoActual();
+
+            if (!ValidarFechaBajaEmpleado(empleado, fechaBaja))
+                return;
+
             _modoCapturaBaja = true;
             _fechaBajaPendienteConfirmacion = false;
 
@@ -2652,10 +3677,11 @@ namespace NOMINA_2025
 
             MostrarCampoFechaBaja(true, editable);
 
-            // Ya quedó preparada la baja.
-            // Ahora el usuario debe Guardar o Cancelar.
             btnDarDeBajaEmpleado.Visible = false;
             btnDarDeBajaEmpleado.Enabled = false;
+
+            ActualizarEstadoBotonReingreso();
+            ActualizarAntiguedadEmpleado();
 
             MessageBox.Show($"La fecha de baja {fechaBaja:dd/MM/yyyy} quedó preparada.\n\nPresiona Guardar para aplicar la baja o Cancelar para descartarla.", "Baja preparada",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -2719,60 +3745,38 @@ namespace NOMINA_2025
             // Reconstruir el listado y mantener visible al empleado, aunque cambie de estado laboral.
             RefrescarExpedienteVisible(emp.Id);
 
-            MessageBox.Show(respetaAntiguedad ? "El empleado fue reingresado respetando su antigüedad original." : "El empleado fue reingresado tomando como base la nueva fecha de reingreso.",
-                "Reingreso registrado", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            string mensaje = respetaAntiguedad ? "El empleado fue reingresado respetando su antigüedad original." : "El empleado fue reingresado tomando como base la nueva fecha de reingreso.";
+            mensaje += "\n\nSe recomienda verificar el ingreso diario y el salario diario integrado del empleado.";
+
+            MessageBox.Show(mensaje, "Reingreso registrado", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private DateTime? PedirFechaReingreso(DateTime fechaInicial)
         {
-            using Form frm = new Form();
-            using DateTimePicker dtp = new DateTimePicker();
-            using Button btnAceptar = new Button();
-            using Button btnCancelar = new Button();
-            using Label lbl = new Label();
-
-            frm.Text = "Fecha de reingreso";
-            frm.FormBorderStyle = FormBorderStyle.FixedDialog;
-            frm.StartPosition = FormStartPosition.CenterParent;
-            frm.MinimizeBox = false;
-            frm.MaximizeBox = false;
-            frm.ClientSize = new Size(330, 135);
-
-            lbl.Text = "Selecciona la fecha de reingreso:";
-            lbl.AutoSize = true;
-            lbl.Location = new Point(15, 15);
-
-            dtp.Format = DateTimePickerFormat.Custom;
-            dtp.CustomFormat = "dd/MM/yyyy";
-            dtp.Location = new Point(18, 45);
-            dtp.Width = 130;
-
             DateTime hoy = DateTime.Today;
-            dtp.MinDate = hoy - MARGEN_FECHA_INGRESO;
-            dtp.MaxDate = hoy + MARGEN_FECHA_INGRESO;
-            dtp.Value = fechaInicial.Date < dtp.MinDate ? hoy : fechaInicial.Date > dtp.MaxDate ? hoy : fechaInicial.Date;
+            DateTime fechaMinima = hoy - MARGEN_FECHA_INGRESO;
+            DateTime fechaMaxima = hoy + MARGEN_FECHA_INGRESO;
 
-            btnAceptar.Text = "Aceptar";
-            btnAceptar.DialogResult = DialogResult.OK;
-            btnAceptar.Location = new Point(155, 90);
+            if (fechaInicial.Date < fechaMinima || fechaInicial.Date > fechaMaxima)
+            {
+                fechaInicial = hoy;
+            }
 
-            btnCancelar.Text = "Cancelar";
-            btnCancelar.DialogResult = DialogResult.Cancel;
-            btnCancelar.Location = new Point(240, 90);
+            using var ventana = new FormSeleccionFechaLaboral();
 
-            frm.Controls.Add(lbl);
-            frm.Controls.Add(dtp);
-            frm.Controls.Add(btnAceptar);
-            frm.Controls.Add(btnCancelar);
+            ventana.ConfigurarFecha("Fecha de reingreso", "Selecciona la fecha de reingreso:", fechaInicial, fechaMinima, fechaMaxima);
 
-            frm.AcceptButton = btnAceptar;
-            frm.CancelButton = btnCancelar;
-
-            return frm.ShowDialog(this) == DialogResult.OK ? dtp.Value.Date : null;
+            return ventana.ShowDialog(this) == DialogResult.OK ? ventana.FechaSeleccionada : null;
         }
 
         private void FormEDICIONCENTRALPERSONAL_FormClosing(object sender, FormClosingEventArgs e)
         {
+            if (_consultandoBD)
+            {
+                e.Cancel = true;
+                return;
+            }
+
             if (e.CloseReason == CloseReason.WindowsShutDown)
                 return;
 
@@ -2784,6 +3788,31 @@ namespace NOMINA_2025
 
             if (respuesta != DialogResult.Yes)
                 e.Cancel = true;
+        }
+
+        private void cmsAntiguedad_Opening(object sender, System.ComponentModel.CancelEventArgs e)
+        {
+            var empleado = ObtenerEmpleadoActual();
+
+            bool disponible = empleado != null && _estadoActual == EstadoUI.Lectura && !_consultandoBD;
+
+            tsConsultarAntiguedad.Enabled = disponible;
+            tsAjustarAntiguedad.Enabled = disponible;
+        }
+
+        private void tsConsultarAntiguedad_Click(object sender, EventArgs e)
+        {
+            MostrarDetalleAntiguedad();
+        }
+
+        private void tsAjustarAntiguedad_Click(object sender, EventArgs e)
+        {
+            AjustarAntiguedadReconocida();
+        }
+
+        private async void tsConsultarNuevosBD_Click(object sender, EventArgs e)
+        {
+            await ConsultarNuevosEmpleadosBD();
         }
     }
 }

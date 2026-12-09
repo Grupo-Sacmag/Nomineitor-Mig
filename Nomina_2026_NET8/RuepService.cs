@@ -56,7 +56,7 @@ namespace Nomina_2026_NET8
             return JsonConvert.DeserializeObject<RuepEmpleado>(JsonConvert.SerializeObject(registro));
         }
 
-        private static void AplicarDiferencias(JObject antes, JObject despues, JObject destino)
+        internal static void AplicarDiferencias(JObject antes, JObject despues, JObject destino)
         {
             foreach (var propiedad in despues.Properties())
             {
@@ -91,7 +91,50 @@ namespace Nomina_2026_NET8
             return fecha.Date;
         }
 
+        private static void ValidarSecuenciaPeriodosV9(JArray periodos, int idEmpleado)
+        {
+            int idPeriodoAnterior = 0;
+            DateTime? bajaAnterior = null;
 
+            for (int i = 0; i < periodos.Count; i++)
+            {
+                if (periodos[i] is not JObject periodo)
+                {
+                    throw new InvalidDataException($"Empleado {idEmpleado}: periodo inválido.");
+                }
+
+                int idPeriodo = (int?)periodo["idPeriodo"] ?? 0;
+
+                if (idPeriodo <= idPeriodoAnterior)
+                {
+                    throw new InvalidDataException($"Empleado {idEmpleado}: periodos laborales fuera de orden.");
+                }
+
+                DateTime alta = ValidarFechaLaboralV9((string)periodo["fecha_alta"], "fecha_alta");
+
+                if (i > 0 && (!bajaAnterior.HasValue || alta <= bajaAnterior.Value))
+                {
+                    throw new InvalidDataException($"Empleado {idEmpleado}: existen periodos laborales abiertos o superpuestos.");
+                }
+
+                string textoBaja = (string)periodo["fecha_baja"];
+
+                DateTime? baja = null;
+
+                if (!string.IsNullOrWhiteSpace(textoBaja))
+                {
+                    baja = ValidarFechaLaboralV9(textoBaja, "fecha_baja");
+
+                    if (baja.Value < alta)
+                    {
+                        throw new InvalidDataException($"Empleado {idEmpleado}: existe una baja anterior al alta.");
+                    }
+                }
+
+                idPeriodoAnterior = idPeriodo;
+                bajaAnterior = baja;
+            }
+        }
 
         private static void AplicarMovimientoLaboralV9(JObject documento, EmpleadoCompleto anterior, EmpleadoCompleto actual)
         {
@@ -129,6 +172,8 @@ namespace Nomina_2026_NET8
             {
                 throw new InvalidDataException($"Empleado {id}: existen periodos laborales con identificadores inválidos o duplicados.");
             }
+
+            ValidarSecuenciaPeriodosV9(periodos, id);
 
             JObject ultimo = (JObject)periodos.Last;
 
@@ -243,15 +288,73 @@ namespace Nomina_2026_NET8
             throw new InvalidOperationException($"Empleado {id}: se detectó un cambio laboral que requiere un procedimiento específico. No se modificó historial_laboral.");
         }
 
-        private static JObject CrearRegistroAltaV9(EmpleadoCompleto empleado, IEnumerable<EmpleadoCompleto> todos)
+        private static string NormalizarIdentificador(string valor)
+        {
+            string resultado = new string((valor ?? "").Where(c => !char.IsWhiteSpace(c)).ToArray()).ToUpperInvariant();
+
+            // Un dato pendiente no identifica a un empleado.
+            return resultado == "-" ? "" : resultado;
+        }
+
+        internal static List<string> BuscarDuplicadosIdentidad(IEnumerable<EmpleadoCompleto> empleados, EmpleadoCompleto actual, EmpleadoCompleto anterior = null)
+        {
+            var conflictos = new List<string>();
+
+            if (actual == null)
+                return conflictos;
+
+            void Revisar(string campo, string valorActual, string valorAnterior, Func<EmpleadoCompleto, string> selector)
+            {
+                string valor = NormalizarIdentificador(valorActual);
+
+                if (string.IsNullOrWhiteSpace(valor))
+                    return;
+
+                // No bloquear duplicidades históricas sin cambios.
+                if (anterior != null && valor == NormalizarIdentificador(valorAnterior))
+                {
+                    return;
+                }
+
+                foreach (var empleado in empleados)
+                {
+                    if (empleado == null || empleado.Id == actual.Id)
+                    {
+                        continue;
+                    }
+
+                    if (NormalizarIdentificador(selector(empleado)) != valor)
+                    {
+                        continue;
+                    }
+
+                    string nombre = $"{empleado.ApellidoP} " + $"{empleado.ApellidoM} " + $"{empleado.Nombre}";
+
+                    conflictos.Add($"{campo} '{valorActual}' ya registrado " + $"en el empleado No. {empleado.Id}: " + nombre.Trim());
+                }
+            }
+
+            Revisar("RFC", actual.RFC, anterior?.RFC, e => e.RFC);
+            Revisar("CURP", actual.CURP, anterior?.CURP, e => e.CURP);
+            Revisar("NSS", actual.NSS, anterior?.NSS, e => e.NSS);
+
+            return conflictos;
+        }
+
+        private static JObject CrearRegistroAltaV9(EmpleadoCompleto empleado, RuepEmpleado origenBD = null)
         {
             if (empleado == null || empleado.Id <= 0)
                 throw new InvalidOperationException("El nuevo empleado no tiene un ID válido.");
 
-            if (string.IsNullOrWhiteSpace(empleado.Nombre) || string.IsNullOrWhiteSpace(empleado.ApellidoP) || string.IsNullOrWhiteSpace(empleado.ApellidoM) ||
-                string.IsNullOrWhiteSpace(empleado.RFC) || string.IsNullOrWhiteSpace(empleado.CURP))
+            if (empleado.AntiguedadReconocida != null)
             {
-                throw new InvalidOperationException($"Empleado {empleado.Id}: faltan datos de identidad.");
+                throw new InvalidOperationException("Registre primero el alta laboral antes de ajustar su antigüedad reconocida.");
+            }
+
+            // Identificación mínima del expediente.
+            if (string.IsNullOrWhiteSpace(empleado.Nombre))
+            {
+                throw new InvalidOperationException($"Empleado {empleado.Id}: debe ingresar el nombre.");
             }
 
             if (!DateTime.TryParseExact(empleado.FechaAlta, "dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
@@ -265,24 +368,9 @@ namespace Nomina_2026_NET8
                 throw new InvalidOperationException($"Empleado {empleado.Id}: un alta nueva no puede contener una baja o reingreso previo.");
             }
 
-            // Revisar duplicados contra los empleados de esta empresa.
-            void ValidarUnico(string valor, Func<EmpleadoCompleto, string> selector, string campo)
-            {
-                if (string.IsNullOrWhiteSpace(valor))
-                    return;
-
-                bool duplicado = todos.Any(x => x.Id != empleado.Id && string.Equals(selector(x)?.Trim(), valor.Trim(), StringComparison.OrdinalIgnoreCase));
-
-                if (duplicado)
-                    throw new InvalidOperationException($"Empleado {empleado.Id}: {campo} duplicado.");
-            }
-
-            ValidarUnico(empleado.RFC, x => x.RFC, "RFC");
-            ValidarUnico(empleado.CURP, x => x.CURP, "CURP");
-            ValidarUnico(empleado.NSS, x => x.NSS, "NSS");
-
-            // Aprovechar el mapeo V9 que ya construimos.
-            RuepEmpleado nuevo = MapearEmpleadoARuep(empleado, new RuepEmpleado());
+            // Conservar los datos consultados que no tienen un control independiente en el formulario.
+            RuepEmpleado baseRegistro = origenBD == null ? new RuepEmpleado() : ClonarRegistro(origenBD);
+            RuepEmpleado nuevo = MapearEmpleadoARuep(empleado, baseRegistro);
 
             nuevo.idEmpleado = empleado.Id;
             nuevo.fecha_alta = empleado.FechaAlta;
@@ -290,7 +378,6 @@ namespace Nomina_2026_NET8
 
             // El salario integrado debe quedar dentro de ingresos.
             nuevo.ingresos ??= new RuepIngresos();
-
             nuevo.ingresos.integrado = empleado.SalarioIntegrado;
 
             // Primer periodo laboral del empleado.
@@ -322,13 +409,89 @@ namespace Nomina_2026_NET8
             return registro;
         }
 
+        private static void ValidarAntiguedadReconocida(RuepAntiguedadReconocida ajuste, JObject registro)
+        {
+            if (ajuste == null)
+            {
+                throw new InvalidOperationException("Debe indicar el modo de antigüedad reconocida.");
+            }
+
+            if (ajuste.modo != "AUTOMATICA" && ajuste.modo != "MANUAL")
+            {
+                throw new InvalidOperationException("Modo de antigüedad inválido.");
+            }
+
+            if (string.IsNullOrWhiteSpace(ajuste.motivo))
+            {
+                throw new InvalidOperationException("Debe indicar el motivo del ajuste.");
+            }
+
+            if (registro["historial_laboral"] is not JArray periodos || periodos.Count == 0)
+            {
+                throw new InvalidDataException("No existe un historial laboral válido.");
+            }
+
+            int idEmpleado = (int?)registro["idEmpleado"] ?? 0;
+
+            ValidarSecuenciaPeriodosV9(periodos, idEmpleado);
+
+            JObject ultimo = (JObject)periodos.Last;
+
+            int idPeriodo = (int?)ultimo["idPeriodo"] ?? 0;
+
+            if (ajuste.idPeriodo != idPeriodo)
+            {
+                throw new InvalidOperationException("El ajuste no corresponde al último periodo laboral.");
+            }
+
+            DateTime fechaCorte = ValidarFechaLaboralV9(ajuste.fecha_corte, "fecha_corte");
+            DateTime altaPeriodo = ValidarFechaLaboralV9((string)ultimo["fecha_alta"], "fecha_alta");
+
+            if (fechaCorte < altaPeriodo || fechaCorte > DateTime.Today)
+            {
+                throw new InvalidOperationException("La fecha de corte debe estar comprendida entre el inicio del último periodo y el día actual.");
+            }
+
+            if (ajuste.modo == "MANUAL")
+            {
+                if (!ajuste.dias_reconocidos.HasValue || ajuste.dias_reconocidos.Value < 0 || ajuste.dias_reconocidos.Value > 3652058)
+                {
+                    throw new InvalidOperationException("La cantidad de días reconocidos es inválida.");
+                }
+            }
+            else if (ajuste.dias_reconocidos.HasValue)
+            {
+                throw new InvalidOperationException("El modo automático no admite días manuales.");
+            }
+        }
+
         public void GuardarCambios()
+        {
+            GuardarCambios(null);
+        }
+
+        internal void GuardarCambios(RuepEmpleado altaDesdeBD)
         {
             if (DatosEmpresa == null || _empleados == null)
                 throw new InvalidOperationException("No existe un expediente RUEP cargado.");
 
             if (_empleados.Any(e => e == null || e.Id <= 0) || _empleados.GroupBy(e => e.Id).Any(g => g.Count() > 1))
                 throw new InvalidOperationException("Hay identificadores de empleados inválidos o duplicados.");
+
+            // Evitar nuevas duplicidades de identidad.
+            var conflictosIdentidad = new List<string>();
+
+            foreach (var empleado in _empleados)
+            {
+                _empleadosAlAbrir.TryGetValue(empleado.Id, out EmpleadoCompleto anterior);
+
+                conflictosIdentidad.AddRange(BuscarDuplicadosIdentidad(_empleados, empleado, anterior));
+            }
+
+            if (conflictosIdentidad.Count > 0)
+            {
+                throw new InvalidOperationException("Se detectaron identificadores duplicados:\n\n" + string.Join(Environment.NewLine, conflictosIdentidad.Distinct()));
+            }
 
             // =============================================
             // VALIDAR EMPLEADOS EXISTENTES Y NUEVOS
@@ -342,19 +505,30 @@ namespace Nomina_2026_NET8
                 throw new InvalidOperationException("No se permite eliminar empleados existentes mediante GuardarCambios().");
             }
 
-            // Los empleados nuevos deben comenzar después del mayor ID original.
-            int siguienteId = _empleadosAlAbrir.Count == 0 ? 1 : _empleadosAlAbrir.Keys.Max() + 1;
+            // Identificar las incorporaciones nuevas.
             var nuevos = _empleados.Where(e => !_empleadosAlAbrir.ContainsKey(e.Id)).OrderBy(e => e.Id).ToList();
 
-            foreach (var nuevo in nuevos)
+            if (altaDesdeBD != null)
             {
-                if (nuevo.Id != siguienteId)
+                // Solo autorizar el expediente seleccionado desde BD.
+                if (nuevos.Count != 1 || nuevos[0].Id != altaDesdeBD.idEmpleado || altaDesdeBD.idEmpleado <= 0)
                 {
-                    throw new InvalidOperationException(
-                        $"ID de alta incorrecto: {nuevo.Id}. " + $"Se esperaba {siguienteId}.");
+                    throw new InvalidOperationException("La incorporación no corresponde al empleado seleccionado desde BD.");
                 }
+            }
+            else
+            {
+                // Conservar IDs consecutivos para las altas manuales.
+                long siguienteId = _empleadosAlAbrir.Count == 0 ? 1L : (long)_empleadosAlAbrir.Keys.Max() + 1L;
 
-                siguienteId++;
+                foreach (var nuevo in nuevos)
+                {
+                    if (nuevo.Id != siguienteId)
+                    {
+                        throw new InvalidOperationException($"ID de alta incorrecto: {nuevo.Id}. " + $"Se esperaba {siguienteId}.");
+                    }
+                    siguienteId++;
+                }
             }
 
             // Comprobar que otro servicio no haya cambiado el archivo desde que abrimos esta sesión.
@@ -395,8 +569,7 @@ namespace Nomina_2026_NET8
 
                 if (!_empleadosAlAbrir.TryGetValue(empleado.Id, out EmpleadoCompleto anterior))
                 {
-                    // Construir su expediente V9 completo.
-                    JObject nuevoRegistro = CrearRegistroAltaV9(empleado, _empleados);
+                    JObject nuevoRegistro = CrearRegistroAltaV9(empleado, altaDesdeBD);
 
                     // No insertar IDs duplicados.
                     if (personalJson.OfType<JObject>().Any(x => (int?)x["idEmpleado"] == empleado.Id))
@@ -443,8 +616,15 @@ namespace Nomina_2026_NET8
                 if (registroJson == null)
                     throw new InvalidDataException($"No se encontró el ID {empleado.Id} en el JSON.");
 
-                // Generar dos proyecciones desde el mismo registro:
-                // una con los datos anteriores y otra con los nuevos.
+                JToken ajusteAnterior = anterior.AntiguedadReconocida == null ? JValue.CreateNull() : JObject.FromObject(anterior.AntiguedadReconocida);
+                JToken ajusteActual = empleado.AntiguedadReconocida == null ? JValue.CreateNull() : JObject.FromObject( empleado.AntiguedadReconocida);
+
+                if (!JToken.DeepEquals(ajusteAnterior, ajusteActual))
+                {
+                    ValidarAntiguedadReconocida(empleado.AntiguedadReconocida, registroJson);
+                }
+
+                // Generar dos proyecciones desde el mismo registro: una con los datos anteriores y otra con los nuevos.
                 RuepEmpleado antesMapeado = MapearEmpleadoARuep(anterior, ClonarRegistro(registroOriginal));
                 RuepEmpleado despuesMapeado = MapearEmpleadoARuep(empleado, ClonarRegistro(registroOriginal));
 
@@ -498,66 +678,24 @@ namespace Nomina_2026_NET8
 
 
         // ── Privado ───────────────────────────────────────────────────────
-
-        private static string ResolverEstatusLaboral(RuepEmpleado e)
+        internal static void ValidarIdentificadores(RuepRoot root)
         {
-            string estatus = (e.estatus_laboral ?? "").Trim().ToUpperInvariant();
-
-            if (!string.IsNullOrWhiteSpace(estatus))
-                return estatus;
-
-            // Compatibilidad con RUEP antiguos.
-            if (e.es_reingreso)
+            if (root == null || root.ano_fiscal <= 0 || root.personal == null || root.datos_fiscales == null)
             {
-                return string.IsNullOrWhiteSpace(e.fecha_reingreso_baja) ? "REINGRESO_ACTIVO" : "REINGRESO_BAJA";
+                throw new InvalidDataException("No se pudo interpretar la estructura RUEP V9.");
             }
 
-            return string.IsNullOrWhiteSpace(e.fecha_baja) ? "ACTIVO" : "BAJA";
-        }
-
-        private static bool EsEmpleadoActivoPorEstatus(string estatus)
-        {
-            estatus = (estatus ?? "").Trim().ToUpperInvariant();
-
-            return estatus == "ACTIVO" || estatus == "REINGRESO_ACTIVO";
-        }
-
-        private static string FechaAltaParaCalculo(RuepEmpleado e)
-        {
-            bool usarFechaReingreso = e.es_reingreso && !e.respeta_antiguedad && !string.IsNullOrWhiteSpace(e.fecha_reingreso_alta);
-
-            return usarFechaReingreso ? e.fecha_reingreso_alta : e.fecha_alta;
-        }
-
-        private static string ResolverEstatusParaGuardar(EmpleadoCompleto e)
-        {
-            string estatus = (e.EstatusLaboral ?? "").Trim().ToUpperInvariant();
-
-            if (!string.IsNullOrWhiteSpace(estatus))
-                return estatus;
-
-            if (e.EsReingreso)
+            if (root.personal.Any(e => e == null || e.idEmpleado <= 0))
             {
-                return string.IsNullOrWhiteSpace(e.FechaReingresoBaja) ? "REINGRESO_ACTIVO" : "REINGRESO_BAJA";
+                throw new InvalidDataException("El RUEP contiene empleados con ID inválido.");
             }
 
-            return string.IsNullOrWhiteSpace(e.FechaBaja) ? "ACTIVO" : "BAJA";
-        }
+            var duplicados = root.personal.GroupBy(e => e.idEmpleado).Where(g => g.Count() > 1).Select(g => $"{g.Key} ({g.Count()} registros)").ToList();
 
-        private static decimal CalcularSalarioIntegrado(decimal sueldo, decimal viaticos, decimal otras, string fechaAltaParaCalculo, int anoFiscal, decimal umaPorDia)
-        {
-            decimal total = sueldo + viaticos + otras;
-            if (total <= 0m || umaPorDia <= 0m)
-                return 0m;
-            int mesReferencia = DateTime.Now.Month;
-            int diaReferencia = DateTime.Now.Day;
-            int antiguedad = ConstantesNomina.AntiguedadLegacyVB6(fechaAltaParaCalculo, mesReferencia, diaReferencia, anoFiscal);
-            decimal factor = ConstantesNomina.FactorSDIPorAnioBase(antiguedad);
-
-            decimal calculado = Math.Round((sueldo * factor) + viaticos + otras, 4, MidpointRounding.AwayFromZero);
-            decimal tope = Math.Round(25m * umaPorDia, 2, MidpointRounding.AwayFromZero);
-
-            return Math.Min(calculado, tope);
+            if (duplicados.Count > 0)
+            {
+                throw new InvalidDataException("El RUEP contiene ID de empleados duplicados:\n\n" + string.Join(Environment.NewLine, duplicados));
+            }
         }
 
         private void Cargar()
@@ -568,21 +706,7 @@ namespace Nomina_2026_NET8
 
             var root = CryptoService.LoadEncrypted<RuepRoot>(_ruta);
 
-            if (root == null || root.ano_fiscal <= 0 || root.personal == null || root.datos_fiscales == null)
-            {
-                throw new InvalidOperationException("No se pudo interpretar la estructura RUEP V9.");
-            }
-
-            // Validar identidad y posiciones originales.
-            if (root.personal.Any(e => e == null || e.idEmpleado <= 0))
-            {
-                throw new InvalidOperationException("El RUEP contiene empleados con ID inválido.");
-            }
-
-            if (root.personal.GroupBy(e => e.idEmpleado).Any(g => g.Count() > 1))
-            {
-                throw new InvalidOperationException("El RUEP contiene ID de empleados duplicados.");
-            }
+            ValidarIdentificadores(root);
 
             DatosEmpresa = root;
             _empleados = new List<EmpleadoCompleto>();
@@ -637,6 +761,7 @@ namespace Nomina_2026_NET8
                     FechaReingresoBaja = reingreso?.fecha_baja ?? "",
                     RespetaAntiguedad = reingreso?.respeta_antiguedad ?? true,
                     EstatusLaboral = estatus,
+                    AntiguedadReconocida = e.antiguedad_reconocida == null ? null : JsonConvert.DeserializeObject<RuepAntiguedadReconocida>(JsonConvert.SerializeObject(e.antiguedad_reconocida)),
 
                     // Ingresos
                     SalarioDiario = ingresos.sueldo,
@@ -785,7 +910,15 @@ namespace Nomina_2026_NET8
             r.cfdi ??= new RuepCFDI();
 
             r.cfdi.curp = e.CURP ?? "";
-            r.cfdi.direccion = e.Direccion ?? "";
+            string direccionNueva = e.Direccion ?? "";
+
+            if (!string.Equals(r.cfdi.direccion ?? "", direccionNueva, StringComparison.Ordinal))
+            {
+                // No conservar componentes de otra dirección.
+                r.cfdi.nombre_vialidad = "";
+            }
+
+            r.cfdi.direccion = direccionNueva;
             r.cfdi.tipo_vialidad = e.TipoVialidad ?? "";
             r.cfdi.colonia = e.Colonia ?? "";
             r.cfdi.ciudad = e.Ciudad ?? "";
@@ -842,9 +975,8 @@ namespace Nomina_2026_NET8
             // =============================================
             // HISTORIAL LABORAL
             // =============================================
-            // NO sustituir r.historial_laboral.
-            // La creación y actualización de periodos
-            // se manejará mediante un método específico.
+            // Antigüedad reconocida independiente del historial.
+            r.antiguedad_reconocida = e.AntiguedadReconocida;
 
             // =============================================
             // AUDITORÍA

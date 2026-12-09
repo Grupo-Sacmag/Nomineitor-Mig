@@ -32,6 +32,7 @@ namespace Nomina_2026_NET8
         public string FechaReingresoBaja { get; set; } = "";
         public bool RespetaAntiguedad { get; set; } = true;
         public string EstatusLaboral { get; set; } = "";
+        public RuepAntiguedadReconocida AntiguedadReconocida { get; set; }
 
         // ── Ingresos ──────────────────────────────────────────────────
         public decimal SalarioDiario { get; set; }

@@ -28,6 +28,7 @@
         /// </summary>
         private void InitializeComponent()
         {
+            components = new System.ComponentModel.Container();
             DataGridViewCellStyle dataGridViewCellStyle1 = new DataGridViewCellStyle();
             DataGridViewCellStyle dataGridViewCellStyle2 = new DataGridViewCellStyle();
             DataGridViewCellStyle dataGridViewCellStyle3 = new DataGridViewCellStyle();
@@ -64,6 +65,10 @@
             lblIDAsignado = new Label();
             gbIngresos = new GroupBox();
             lblAntiguedadDelEmpleado = new Label();
+            cmsAntiguedad = new ContextMenuStrip(components);
+            tsConsultarAntiguedad = new ToolStripMenuItem();
+            tssAntiguedad = new ToolStripSeparator();
+            tsAjustarAntiguedad = new ToolStripMenuItem();
             btnReingresoEmpleado = new Button();
             lblAntiguedad = new Label();
             btnDarDeBajaEmpleado = new Button();
@@ -93,8 +98,6 @@
             txtEmailEmpresa = new TextBox();
             lblEmailEmpresa = new Label();
             gbFiscales = new GroupBox();
-            panelLINKSAT = new Panel();
-            linklblSAT = new LinkLabel();
             txtPuesto = new TextBox();
             lblPuesto = new Label();
             label2 = new Label();
@@ -148,17 +151,19 @@
             tsMostrarConBaja = new ToolStripMenuItem();
             tsMostrarSinBaja = new ToolStripMenuItem();
             tsMostrarAmbos = new ToolStripMenuItem();
+            tsConsultarNuevosBD = new ToolStripButton();
             btnAgregarEmpleado = new Button();
             btnBuscarEnDGV = new Button();
             dtpFechaIngreso = new DateTimePicker();
             dtpFechaBaja = new DateTimePicker();
+            linklblSAT = new LinkLabel();
             ((System.ComponentModel.ISupportInitialize)dgvEditPersonal).BeginInit();
             gbDatosPersonales.SuspendLayout();
             gbIngresos.SuspendLayout();
+            cmsAntiguedad.SuspendLayout();
             panelCFDICompleto.SuspendLayout();
             gbContactoEmpresa.SuspendLayout();
             gbFiscales.SuspendLayout();
-            panelLINKSAT.SuspendLayout();
             gpContactoPersonal.SuspendLayout();
             gbDatosDomiciliarios.SuspendLayout();
             toolStrip1.SuspendLayout();
@@ -382,7 +387,7 @@
             // 
             txtApellidoMaterno.Location = new Point(22, 108);
             txtApellidoMaterno.Margin = new Padding(4, 3, 4, 3);
-            txtApellidoMaterno.MaxLength = 30;
+            txtApellidoMaterno.MaxLength = 60;
             txtApellidoMaterno.Name = "txtApellidoMaterno";
             txtApellidoMaterno.Size = new Size(303, 21);
             txtApellidoMaterno.TabIndex = 2;
@@ -414,7 +419,7 @@
             // 
             txtApellidoPaterno.Location = new Point(385, 53);
             txtApellidoPaterno.Margin = new Padding(4, 3, 4, 3);
-            txtApellidoPaterno.MaxLength = 30;
+            txtApellidoPaterno.MaxLength = 60;
             txtApellidoPaterno.Name = "txtApellidoPaterno";
             txtApellidoPaterno.Size = new Size(303, 21);
             txtApellidoPaterno.TabIndex = 1;
@@ -424,7 +429,7 @@
             // 
             txtNombre.Location = new Point(22, 53);
             txtNombre.Margin = new Padding(4, 3, 4, 3);
-            txtNombre.MaxLength = 30;
+            txtNombre.MaxLength = 60;
             txtNombre.Name = "txtNombre";
             txtNombre.Size = new Size(303, 21);
             txtNombre.TabIndex = 0;
@@ -542,12 +547,40 @@
             // lblAntiguedadDelEmpleado
             // 
             lblAntiguedadDelEmpleado.AutoSize = true;
+            lblAntiguedadDelEmpleado.ContextMenuStrip = cmsAntiguedad;
             lblAntiguedadDelEmpleado.Font = new Font("Microsoft Sans Serif", 11.25F, FontStyle.Italic);
             lblAntiguedadDelEmpleado.Location = new Point(530, 115);
             lblAntiguedadDelEmpleado.Name = "lblAntiguedadDelEmpleado";
             lblAntiguedadDelEmpleado.Size = new Size(104, 18);
             lblAntiguedadDelEmpleado.TabIndex = 64;
             lblAntiguedadDelEmpleado.Text = "ANTIGÜEDAD";
+            // 
+            // cmsAntiguedad
+            // 
+            cmsAntiguedad.Items.AddRange(new ToolStripItem[] { tsConsultarAntiguedad, tssAntiguedad, tsAjustarAntiguedad });
+            cmsAntiguedad.Name = "cmsAntiguedad";
+            cmsAntiguedad.ShowImageMargin = false;
+            cmsAntiguedad.Size = new Size(257, 54);
+            cmsAntiguedad.Opening += cmsAntiguedad_Opening;
+            // 
+            // tsConsultarAntiguedad
+            // 
+            tsConsultarAntiguedad.Name = "tsConsultarAntiguedad";
+            tsConsultarAntiguedad.Size = new Size(256, 22);
+            tsConsultarAntiguedad.Text = "\tConsultar historial laboral y antigüedad";
+            tsConsultarAntiguedad.Click += tsConsultarAntiguedad_Click;
+            // 
+            // tssAntiguedad
+            // 
+            tssAntiguedad.Name = "tssAntiguedad";
+            tssAntiguedad.Size = new Size(253, 6);
+            // 
+            // tsAjustarAntiguedad
+            // 
+            tsAjustarAntiguedad.Name = "tsAjustarAntiguedad";
+            tsAjustarAntiguedad.Size = new Size(256, 22);
+            tsAjustarAntiguedad.Text = "Ajustar antigüedad reconocida...";
+            tsAjustarAntiguedad.Click += tsAjustarAntiguedad_Click;
             // 
             // btnReingresoEmpleado
             // 
@@ -565,6 +598,7 @@
             // lblAntiguedad
             // 
             lblAntiguedad.AutoSize = true;
+            lblAntiguedad.ContextMenuStrip = cmsAntiguedad;
             lblAntiguedad.Font = new Font("Microsoft Sans Serif", 11.25F, FontStyle.Bold, GraphicsUnit.Point, 0);
             lblAntiguedad.Location = new Point(436, 115);
             lblAntiguedad.Name = "lblAntiguedad";
@@ -855,7 +889,7 @@
             // 
             // gbFiscales
             // 
-            gbFiscales.Controls.Add(panelLINKSAT);
+            gbFiscales.Controls.Add(linklblSAT);
             gbFiscales.Controls.Add(txtPuesto);
             gbFiscales.Controls.Add(lblPuesto);
             gbFiscales.Controls.Add(label2);
@@ -872,26 +906,6 @@
             gbFiscales.TabIndex = 25;
             gbFiscales.TabStop = false;
             gbFiscales.Text = "Fiscales";
-            // 
-            // panelLINKSAT
-            // 
-            panelLINKSAT.Controls.Add(linklblSAT);
-            panelLINKSAT.Location = new Point(81, 83);
-            panelLINKSAT.Name = "panelLINKSAT";
-            panelLINKSAT.Size = new Size(693, 28);
-            panelLINKSAT.TabIndex = 58;
-            // 
-            // linklblSAT
-            // 
-            linklblSAT.AutoSize = true;
-            linklblSAT.Dock = DockStyle.Fill;
-            linklblSAT.Location = new Point(0, 0);
-            linklblSAT.Name = "linklblSAT";
-            linklblSAT.Size = new Size(67, 15);
-            linklblSAT.TabIndex = 55;
-            linklblSAT.TabStop = true;
-            linklblSAT.Text = "LINK SAT";
-            linklblSAT.TextAlign = ContentAlignment.MiddleCenter;
             // 
             // txtPuesto
             // 
@@ -998,7 +1012,6 @@
             // 
             mskdtxtLADATel.Location = new Point(65, 30);
             mskdtxtLADATel.Margin = new Padding(4, 3, 4, 3);
-            mskdtxtLADATel.Mask = "+000";
             mskdtxtLADATel.Name = "mskdtxtLADATel";
             mskdtxtLADATel.Size = new Size(75, 21);
             mskdtxtLADATel.TabIndex = 49;
@@ -1151,9 +1164,9 @@
             lblCiudad.Location = new Point(265, 26);
             lblCiudad.Margin = new Padding(4, 0, 4, 0);
             lblCiudad.Name = "lblCiudad";
-            lblCiudad.Size = new Size(54, 18);
+            lblCiudad.Size = new Size(129, 18);
             lblCiudad.TabIndex = 66;
-            lblCiudad.Text = "Ciudad";
+            lblCiudad.Text = "Ciudad / Localidad";
             // 
             // txtCiudad
             // 
@@ -1283,9 +1296,9 @@
             lblMunicipio.Location = new Point(521, 26);
             lblMunicipio.Margin = new Padding(4, 0, 4, 0);
             lblMunicipio.Name = "lblMunicipio";
-            lblMunicipio.Size = new Size(157, 18);
+            lblMunicipio.Size = new Size(133, 18);
             lblMunicipio.TabIndex = 31;
-            lblMunicipio.Text = "Municipio / Delegacion";
+            lblMunicipio.Text = "Municipio / Alcaldía";
             // 
             // lblNoExterior
             // 
@@ -1300,7 +1313,7 @@
             // 
             // toolStrip1
             // 
-            toolStrip1.Items.AddRange(new ToolStripItem[] { tsFiltrar });
+            toolStrip1.Items.AddRange(new ToolStripItem[] { tsFiltrar, tsConsultarNuevosBD });
             toolStrip1.Location = new Point(0, 0);
             toolStrip1.Name = "toolStrip1";
             toolStrip1.Size = new Size(1575, 25);
@@ -1408,6 +1421,17 @@
             tsMostrarAmbos.Text = "Ambos";
             tsMostrarAmbos.Click += tsMostrarAmbos_Click;
             // 
+            // tsConsultarNuevosBD
+            // 
+            tsConsultarNuevosBD.DisplayStyle = ToolStripItemDisplayStyle.Text;
+            tsConsultarNuevosBD.Image = (Image)resources.GetObject("tsConsultarNuevosBD.Image");
+            tsConsultarNuevosBD.ImageTransparentColor = Color.Magenta;
+            tsConsultarNuevosBD.Name = "tsConsultarNuevosBD";
+            tsConsultarNuevosBD.Size = new Size(164, 22);
+            tsConsultarNuevosBD.Text = "Consultar nuevos empleados";
+            tsConsultarNuevosBD.ToolTipText = "Consultar empleados pendientes de incorporar desde BD.";
+            tsConsultarNuevosBD.Click += tsConsultarNuevosBD_Click;
+            // 
             // btnAgregarEmpleado
             // 
             btnAgregarEmpleado.Location = new Point(1436, 28);
@@ -1456,6 +1480,16 @@
             dtpFechaBaja.TabIndex = 62;
             dtpFechaBaja.TabStop = false;
             // 
+            // linklblSAT
+            // 
+            linklblSAT.AutoSize = true;
+            linklblSAT.Location = new Point(86, 84);
+            linklblSAT.Name = "linklblSAT";
+            linklblSAT.Size = new Size(93, 15);
+            linklblSAT.TabIndex = 58;
+            linklblSAT.TabStop = true;
+            linklblSAT.Text = "Enlae de SAT";
+            // 
             // FormEDICIONCENTRALPERSONAL
             // 
             AutoScaleDimensions = new SizeF(7F, 15F);
@@ -1489,13 +1523,12 @@
             gbDatosPersonales.PerformLayout();
             gbIngresos.ResumeLayout(false);
             gbIngresos.PerformLayout();
+            cmsAntiguedad.ResumeLayout(false);
             panelCFDICompleto.ResumeLayout(false);
             gbContactoEmpresa.ResumeLayout(false);
             gbContactoEmpresa.PerformLayout();
             gbFiscales.ResumeLayout(false);
             gbFiscales.PerformLayout();
-            panelLINKSAT.ResumeLayout(false);
-            panelLINKSAT.PerformLayout();
             gpContactoPersonal.ResumeLayout(false);
             gpContactoPersonal.PerformLayout();
             gbDatosDomiciliarios.ResumeLayout(false);
@@ -1620,7 +1653,6 @@
         private TextBox txtReferencias;
         private Label lblDepartamento;
         private TextBox txtDepartamento;
-        private LinkLabel linklblSAT;
         private Label label2;
         private TextBox txtRiesgoIMSS;
         private Label label1;
@@ -1628,6 +1660,11 @@
         private Label lblPuesto;
         private TextBox txtDireccionCompleta;
         private Label lblDireccionCompleta;
-        private Panel panelLINKSAT;
+        private ToolStripButton tsConsultarNuevosBD;
+        private ContextMenuStrip cmsAntiguedad;
+        private ToolStripMenuItem tsConsultarAntiguedad;
+        private ToolStripSeparator tssAntiguedad;
+        private ToolStripMenuItem tsAjustarAntiguedad;
+        private LinkLabel linklblSAT;
     }
 }
