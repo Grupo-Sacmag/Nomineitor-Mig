@@ -76,6 +76,8 @@ namespace NOMINA_2025
             label3 = new Label();
             lblRutaDirectorio = new Label();
             label1 = new Label();
+            lblEstadoPrincipal = new Label();
+            prgProcesamientoRuep = new ProgressBar();
             tsOpcionesNom.SuspendLayout();
             panelEmpresaNombre.SuspendLayout();
             panelDatosEmpresa.SuspendLayout();
@@ -498,11 +500,35 @@ namespace NOMINA_2025
             label1.TabIndex = 18;
             label1.Text = "Directorio Seleccionado:";
             // 
+            // lblEstadoPrincipal
+            // 
+            lblEstadoPrincipal.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+            lblEstadoPrincipal.AutoEllipsis = true;
+            lblEstadoPrincipal.Location = new Point(16, 617);
+            lblEstadoPrincipal.Name = "lblEstadoPrincipal";
+            lblEstadoPrincipal.Size = new Size(494, 18);
+            lblEstadoPrincipal.TabIndex = 15;
+            lblEstadoPrincipal.Text = "label4";
+            lblEstadoPrincipal.TextAlign = ContentAlignment.MiddleLeft;
+            // 
+            // prgProcesamientoRuep
+            // 
+            prgProcesamientoRuep.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+            prgProcesamientoRuep.Location = new Point(520, 617);
+            prgProcesamientoRuep.MarqueeAnimationSpeed = 30;
+            prgProcesamientoRuep.Name = "prgProcesamientoRuep";
+            prgProcesamientoRuep.Size = new Size(220, 18);
+            prgProcesamientoRuep.Style = ProgressBarStyle.Marquee;
+            prgProcesamientoRuep.TabIndex = 16;
+            prgProcesamientoRuep.Visible = false;
+            // 
             // FormPrincipal
             // 
             AutoScaleDimensions = new SizeF(7F, 15F);
             AutoScaleMode = AutoScaleMode.Font;
-            ClientSize = new Size(762, 639);
+            ClientSize = new Size(762, 643);
+            Controls.Add(lblEstadoPrincipal);
+            Controls.Add(prgProcesamientoRuep);
             Controls.Add(panel1);
             Controls.Add(label5);
             Controls.Add(listBoxArchivos);
@@ -579,5 +605,7 @@ namespace NOMINA_2025
         private System.Windows.Forms.Label label3;
         private System.Windows.Forms.Label lblRutaDirectorio;
         private System.Windows.Forms.Label label1;
+        private Label lblEstadoPrincipal;
+        private ProgressBar prgProcesamientoRuep;
     }
 }

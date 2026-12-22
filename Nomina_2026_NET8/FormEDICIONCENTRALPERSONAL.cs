@@ -148,7 +148,6 @@ namespace NOMINA_2025
             ConfigurarTabIndex();
             ActualizarEstadoBotonBaja();
             ActualizarEstadoBotonReingreso();
-            MostrarDatosPendientesPersonal();
         }
 
         private async Task ConsultarNuevosEmpleadosBD()
@@ -355,51 +354,6 @@ namespace NOMINA_2025
             tsConsultarNuevosBD.Enabled = !_consultandoBD && _estadoActual == EstadoUI.Lectura && _personalService?.DatosEmpresa != null;
         }
 
-        private void MostrarDatosPendientesPersonal()
-        {
-            if (_empleados == null)
-                return;
-
-            var empleadosPendientes = new List<string>();
-
-            foreach (var empleado in _empleados.Where(EmpleadoEstaActivo).OrderBy(e => e.Id))
-            {
-                var pendientes = new List<string>();
-
-                if (string.IsNullOrWhiteSpace(empleado.EmailEmpresa))
-                {
-                    pendientes.Add("Correo empresarial pendiente");
-                }
-                else if (!ValidarEmail(empleado.EmailEmpresa))
-                {
-                    pendientes.Add("Correo empresarial incompleto");
-                }
-
-                if (empleado.SalarioDiario <= 0m)
-                {
-                    pendientes.Add("Ingreso diario normal pendiente");
-                }
-
-                if (pendientes.Count == 0)
-                    continue;
-
-                string nombre = $"{empleado.ApellidoP} " + $"{empleado.ApellidoM} " + $"{empleado.Nombre}";
-
-                empleadosPendientes.Add($"ID {empleado.Id} - {nombre.Trim()}\n" + $"    {string.Join(" / ", pendientes)}");
-            }
-
-            if (empleadosPendientes.Count == 0)
-                return;
-
-            DialogResult respuesta = MessageBox.Show(this, $"Se encontraron {empleadosPendientes.Count} empleados activos con información pendiente.\n\nVerifique los ingresos diarios y correos " +
-                "empresariales correspondientes.\n\n¿Desea consultar los empleados?", "Información pendiente del personal", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2);
-
-            if (respuesta == DialogResult.Yes)
-            {
-                FormPrincipal.MostrarDetalleDesplazable(this, "Personal con información pendiente", $"Empleados activos: {empleadosPendientes.Count}", empleadosPendientes);
-            }
-        }
-
         // ── Eventos de botones ────────────────────────────────────────────
         private void btnReingresoEmpleado_Click(object sender, EventArgs e)
         {
@@ -449,20 +403,10 @@ namespace NOMINA_2025
             // SELECCIONAR FECHA DE REINGRESO
             // =====================================================
 
-            DialogResult fechaRespuesta = MessageBox.Show(
-                $"Se realizará el reingreso del siguiente empleado:\n\n" +
-                $"ID: {emp.Id}\n" +
-                $"Nombre: {nombreCompleto}\n\n" +
-                $"Fecha de alta original: {emp.FechaAlta}\n" +
-                $"Fecha de baja vigente: {FechaBajaVigente(emp)}\n\n" +
-                "¿Deseas usar la fecha de hoy como fecha de reingreso?\n\n" +
-                "Sí = usar fecha de hoy\n" +
-                "No = seleccionar una fecha específica\n" +
-                "Cancelar = no realizar reingreso",
-                "Reingresar empleado",
-                MessageBoxButtons.YesNoCancel,
-                MessageBoxIcon.Question,
-                MessageBoxDefaultButton.Button1);
+            DialogResult fechaRespuesta = MessageBox.Show($"Se realizará el reingreso del siguiente empleado:\n\n" + $"ID: {emp.Id}\n" + $"Nombre: {nombreCompleto}\n\n" +
+                $"Fecha de alta original: {emp.FechaAlta}\n" + $"Fecha de baja vigente: {FechaBajaVigente(emp)}\n\n¿Deseas usar la fecha de hoy como fecha de reingreso?\n\n" +
+                "Sí = usar fecha de hoy\nNo = seleccionar una fecha específica\nCancelar = no realizar reingreso", "Reingresar empleado", MessageBoxButtons.YesNoCancel,
+                MessageBoxIcon.Question, MessageBoxDefaultButton.Button1);
 
             if (fechaRespuesta == DialogResult.Cancel)
                 return;
@@ -500,8 +444,9 @@ namespace NOMINA_2025
             // PREGUNTAR SI SE RESPETA LA ANTIGÜEDAD
             // =====================================================
 
-            DialogResult antiguedadRespuesta = MessageBox.Show("¿Deseas respetar la antigüedad original del empleado?\n\nSí = conservar antigüedad desde la primera fecha de alta\n" +
-                "No = calcular antigüedad desde la fecha de reingreso\nCancelar = no realizar reingreso", "Antigüedad del reingreso", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1);
+            DialogResult antiguedadRespuesta = MessageBox.Show("¿Deseas conservar la antigüedad reconocida del empleado?\n\nSí = conservar los periodos reconocidos anteriormente.\n" +
+                "No = iniciar el reconocimiento desde el nuevo reingreso.\nCancelar = no realizar el reingreso.", "Antigüedad del reingreso", MessageBoxButtons.YesNoCancel,
+                MessageBoxIcon.Question, MessageBoxDefaultButton.Button1);
 
             if (antiguedadRespuesta == DialogResult.Cancel)
                 return;
@@ -1062,7 +1007,13 @@ namespace NOMINA_2025
             txtDepartamento.Text = emp.Departamento ?? "";
             txtPuesto.Text = emp.Puesto ?? "";
             txtRiesgoIMSS.Text = emp.RiesgoIMSS ?? "";
-            linklblSAT.Text = string.IsNullOrWhiteSpace(emp.LinkSAT) ? "" : emp.LinkSAT;
+            linklblSAT.Tag = emp.LinkSAT ?? "";
+
+            bool enlaceDisponible = TryObtenerEnlaceSAT(out _);
+
+            linklblSAT.Text = enlaceDisponible ? "Enlace de datos (SAT)" : "Enlace SAT no disponible";
+            linklblSAT.Enabled = enlaceDisponible;
+            linklblSAT.LinkVisited = false;
             linklblSAT.Tag = emp.LinkSAT ?? "";
 
             chckbCorreoEmpresa.Checked = emp.CorreoEmpresaPredeterminado;
@@ -1075,6 +1026,12 @@ namespace NOMINA_2025
 
             // Mostrar el SDI que realmente está guardado en RUEP V9, sin sustituirlo por el valor recalculado durante la selección.
             txtSalarioDiarioIntegrado.Text = emp.SalarioIntegrado.ToString("N2");
+        }
+
+        private bool TryObtenerEnlaceSAT(out Uri enlace)
+        {
+            string url = linklblSAT.Tag?.ToString()?.Trim() ?? "";
+            return Uri.TryCreate(url, UriKind.Absolute, out enlace) && (enlace.Scheme == Uri.UriSchemeHttps || enlace.Scheme == Uri.UriSchemeHttp);
         }
 
         private void ActualizarCampoSiCambio(bool esNuevo, Control control, Action<string> asignar)
@@ -1587,7 +1544,7 @@ namespace NOMINA_2025
                     tsMostrarConBaja.Checked = false;
                     tsMostrarSinBaja.Checked = false;
                     tsMostrarAmbos.Checked = true;
-
+                    tsSinIngresoDiario.Checked = false;
                     txtBuscarPersonal.Clear();
 
                     AplicarFiltros();
@@ -1843,7 +1800,7 @@ namespace NOMINA_2025
             txtPuesto.ReadOnly = soloLectura;
             // El riesgo IMSS proviene de la configuración empresarial. Se muestra, pero no se modifica desde el empleado.
             txtRiesgoIMSS.ReadOnly = true;
-            linklblSAT.Enabled = !soloLectura;
+            linklblSAT.Enabled = TryObtenerEnlaceSAT(out _);
 
             bool hayRegistro = !string.IsNullOrWhiteSpace(txtIDActual.Text);
             chckbCorreoEmpresa.Enabled = !soloLectura && hayRegistro;
@@ -1861,12 +1818,21 @@ namespace NOMINA_2025
 
             IEnumerable<EmpleadoCompleto> query = _empleados.Where(EmpleadoValidoParaMostrar);
 
+            int empleadosSinIngreso = _empleados.Count(emp => EmpleadoValidoParaMostrar(emp) && EmpleadoEstaActivo(emp) && emp.SalarioDiario <= 0m);
+            tsSinIngresoDiario.Text = $"Sin ingreso diario normal ({empleadosSinIngreso})";
+
             // Filtrar por estado laboral.
             if (_mostrarConBaja ^ _mostrarSinBaja)
             {
                 bool buscarConBaja = _mostrarConBaja;
 
                 query = query.Where(e => buscarConBaja ? EmpleadoTieneBaja(e) : EmpleadoEstaActivo(e));
+            }
+
+            // Filtrar empleados sin ingreso diario.
+            if (tsSinIngresoDiario.Checked)
+            {
+                query = query.Where(emp => EmpleadoEstaActivo(emp) && emp.SalarioDiario <= 0m);
             }
 
             // Aplicar búsqueda.
@@ -2094,6 +2060,7 @@ namespace NOMINA_2025
         {
             diasReconocidos = 0;
             modo = "AUTOMATICA";
+            fechaCorte = fechaCorte.Date;
 
             if (!TryCalcularAntiguedadEfectiva(empleado, fechaCorte, out int diasEfectivos, out _))
             {
@@ -2106,25 +2073,48 @@ namespace NOMINA_2025
             if (periodos == null || periodos.Count == 0)
                 return false;
 
-            var ajuste = empleado.AntiguedadReconocida;
+            // Localizar el último reinicio de antigüedad vigente a la fecha consultada.
+            int idUltimoReinicio = periodos[0].idPeriodo;
 
-            // Aplicar el reconocimiento manual vigente.
-            if (ajuste?.modo == "MANUAL")
+            DateTime? fechaUltimoReinicio = null;
+
+            foreach (var periodo in periodos.Skip(1))
             {
-                if (!periodos.Any(p => p.idPeriodo == ajuste.idPeriodo))
+                if (!TryLeerFechaLaboral(periodo.fecha_alta, out DateTime alta))
                 {
                     return false;
                 }
 
-                bool ajusteSigueVigente = periodos.Where(p => p.idPeriodo > ajuste.idPeriodo).All(p => p.respeta_antiguedad == true);
+                if (alta.Date > fechaCorte)
+                    continue;
 
-                if (ajusteSigueVigente)
+                if (periodo.respeta_antiguedad == false)
                 {
-                    if (!ajuste.dias_reconocidos.HasValue || ajuste.dias_reconocidos.Value < 0 || !TryLeerFechaLaboral(ajuste.fecha_corte, out DateTime corteManual) || corteManual > fechaCorte.Date)
-                    {
-                        return false;
-                    }
+                    idUltimoReinicio = periodo.idPeriodo;
+                    fechaUltimoReinicio = alta.Date;
+                }
+            }
 
+            // =============================================
+            // RECONOCIMIENTO MANUAL
+            // =============================================
+
+            var ajuste = empleado.AntiguedadReconocida;
+
+            if (ajuste?.modo == "MANUAL")
+            {
+                var periodoAjustado = periodos.FirstOrDefault(p => p.idPeriodo == ajuste.idPeriodo);
+
+                if (periodoAjustado == null || !TryLeerFechaLaboral(periodoAjustado.fecha_alta, out DateTime altaAjuste) || !TryLeerFechaLaboral(ajuste.fecha_corte,
+                    out DateTime corteManual) || corteManual.Date < altaAjuste.Date || !ajuste.dias_reconocidos.HasValue || ajuste.dias_reconocidos.Value < 0 || ajuste.dias_reconocidos.Value > 3652058)
+                {
+                    return false;
+                }
+
+                bool ajusteVigente = ajuste.idPeriodo >= idUltimoReinicio && corteManual.Date <= fechaCorte;
+
+                if (ajusteVigente)
+                {
                     if (!TryCalcularAntiguedadEfectiva(empleado, corteManual, out int diasAlAjuste, out _))
                     {
                         return false;
@@ -2142,29 +2132,23 @@ namespace NOMINA_2025
                 }
             }
 
-            // Sin reconocimiento de antigüedad original.
-            if (empleado.EsReingreso && !empleado.RespetaAntiguedad)
+            // =============================================
+            // RECONOCIMIENTO AUTOMÁTICO
+            // =============================================
+
+            if (fechaUltimoReinicio.HasValue && fechaUltimoReinicio.Value > DateTime.MinValue.Date)
             {
-                if (!TryLeerFechaLaboral(empleado.FechaReingresoAlta, out DateTime altaActual))
+                DateTime corteAnterior = fechaUltimoReinicio.Value.AddDays(-1);
+
+                if (!TryCalcularAntiguedadEfectiva(empleado, corteAnterior, out int diasAnteriores, out _))
                 {
                     return false;
                 }
 
-                if (altaActual > fechaCorte.Date)
-                    return true;
-
-                if (altaActual > DateTime.MinValue.Date)
-                {
-                    if (!TryCalcularAntiguedadEfectiva(empleado, altaActual.AddDays(-1), out int diasAnteriores, out _))
-                    {
-                        return false;
-                    }
-
-                    diasReconocidos = diasEfectivos - diasAnteriores;
-                    return diasReconocidos >= 0;
-                }
+                diasReconocidos = diasEfectivos - diasAnteriores;
+                return diasReconocidos >= 0;
             }
-
+            
             diasReconocidos = diasEfectivos;
             return true;
         }
@@ -2740,8 +2724,10 @@ namespace NOMINA_2025
             txtDepartamento.Text = "";
             txtPuesto.Text = "";
             txtRiesgoIMSS.Text = "";
-            linklblSAT.Text = "";
+            linklblSAT.Text = "Enlace SAT no disponible";
             linklblSAT.Tag = "";
+            linklblSAT.Enabled = false;
+            linklblSAT.LinkVisited = false;
 
             // ── Preferencias / estado visual ──────────────────────────────────
             chckbCorreoEmpresa.Checked = true;
@@ -3537,15 +3523,18 @@ namespace NOMINA_2025
             using var ventana = new FormAjusteAntiguedad();
 
             ventana.CargarDatos(empleado.Id, $"{empleado.Nombre} " + $"{empleado.ApellidoP} " + $"{empleado.ApellidoM}", ultimoPeriodo.idPeriodo, inicioPeriodo, diasEfectivos,
-                reconocimientoValido ? reconocidos : diasEfectivos, modo != "MANUAL", fecha => { bool valido = TryCalcularAntiguedadReconocida(empleado, fecha, out int dias, out _);
-                    return valido ? (int?)dias : null; });
+                reconocimientoValido ? reconocidos : diasEfectivos, modo != "MANUAL", fecha =>
+                {
+                    bool valido = TryCalcularAntiguedadReconocida(empleado, fecha, out int dias, out _);
+                    return valido ? (int?)dias : null;
+                });
 
             if (ventana.ShowDialog(this) != DialogResult.OK || ventana.Ajuste == null)
             {
                 return;
             }
 
-            GuardarAjusteAntiguedad( empleado, ventana.Ajuste);
+            GuardarAjusteAntiguedad(empleado, ventana.Ajuste);
         }
 
         private void GuardarAjusteAntiguedad(EmpleadoCompleto empleado, RuepAntiguedadReconocida ajuste)
@@ -3745,7 +3734,7 @@ namespace NOMINA_2025
             // Reconstruir el listado y mantener visible al empleado, aunque cambie de estado laboral.
             RefrescarExpedienteVisible(emp.Id);
 
-            string mensaje = respetaAntiguedad ? "El empleado fue reingresado respetando su antigüedad original." : "El empleado fue reingresado tomando como base la nueva fecha de reingreso.";
+            string mensaje = respetaAntiguedad ? "El empleado fue reingresado conservando su antigüedad reconocida." : "El empleado fue reingresado iniciando su reconocimiento de antigüedad desde el nuevo periodo.";
             mensaje += "\n\nSe recomienda verificar el ingreso diario y el salario diario integrado del empleado.";
 
             MessageBox.Show(mensaje, "Reingreso registrado", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -3813,6 +3802,27 @@ namespace NOMINA_2025
         private async void tsConsultarNuevosBD_Click(object sender, EventArgs e)
         {
             await ConsultarNuevosEmpleadosBD();
+        }
+
+        private void tsSinIngresoDiario_Click(object sender, EventArgs e)
+        {
+            AplicarFiltros();
+        }
+
+        private void linklblSAT_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
+        {
+            if (!TryObtenerEnlaceSAT(out Uri enlace))
+                return;
+
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = enlace.AbsoluteUri, UseShellExecute = true });
+                linklblSAT.LinkVisited = true;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "No fue posible abrir el enlace del SAT.\n\n" + ex.Message, "Enlace SAT", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         }
     }
 }

@@ -16,9 +16,6 @@
     <Compile Update="FormConsultaPersonalBD.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Update="FormDetalleInformacion.cs">
-      <SubType>Form</SubType>
-    </Compile>
     <Compile Update="FormEDICIONCENTRALPERSONAL.cs">
       <SubType>Form</SubType>
     </Compile>

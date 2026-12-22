@@ -28,9 +28,10 @@ namespace NOMINA_2025
         private bool _contextoPendiente;
         private bool _rutaNoDisponible;
         private bool _watcherReinicioPendiente;
-        private ToolTip _ayudaPrincipal;
-        private System.Windows.Forms.Label _lblEstadoPrincipal;
+        private string _faseProcesamientoRuep = "";
+        private ToolTip _ayudaPrincipal;       
         private FileSystemWatcher _watcherDirectorio;
+        private readonly Dictionary<string, string> _ultimoAvisoPersonalPendiente = new(StringComparer.OrdinalIgnoreCase);
         private System.Windows.Forms.Timer _timerRefreshArchivos;
 
         [Flags]
@@ -147,32 +148,7 @@ namespace NOMINA_2025
 
         private void ConfigurarIndicadorEstado()
         {
-            // Espacio inferior disponible.
-            int izquierda = panelDatosEmpresa.Left;
-            int superior = Math.Max(panelDatosEmpresa.Bottom, listBoxArchivos.Bottom) + 2;
-
-            _lblEstadoPrincipal = new System.Windows.Forms.Label
-                {
-                    Name = "lblEstadoPrincipal",
-                    Location = new Point(izquierda, superior),
-                    Size = new Size(listBoxArchivos.Right - izquierda, 16),
-
-                    Font = label5.Font,
-                    AutoSize = false,
-                    AutoEllipsis = true,
-                    TabStop = false,
-
-                    TextAlign = ContentAlignment.MiddleLeft,
-                    Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom,
-                    ForeColor = SystemColors.ControlText,
-                    Text = "Seleccione un directorio de trabajo."
-                };
-
-            Controls.Add(_lblEstadoPrincipal);
-
-            _lblEstadoPrincipal.BringToFront();
-
-            // Ayudas contextuales.
+            // Conservar las ayudas contextuales existentes.
             _ayudaPrincipal = new ToolTip(components)
             {
                 InitialDelay = 400,
@@ -189,7 +165,7 @@ namespace NOMINA_2025
 
         private void ActualizarPresentacionPrincipal()
         {
-            if (_lblEstadoPrincipal == null)
+            if (lblEstadoPrincipal == null)
                 return;
 
             // Contabilizar únicamente archivos.
@@ -207,10 +183,10 @@ namespace NOMINA_2025
 
             string mensaje;
             Color color = SystemColors.ControlText;
-
+            
             if (_procesandoRuep)
             {
-                mensaje = "Procesando RUEP.dat...";
+                mensaje = string.IsNullOrWhiteSpace(_faseProcesamientoRuep) ? "Procesando RUEP.dat..." : _faseProcesamientoRuep;
                 color = Color.DarkBlue;
             }
             else if (_rutaNoDisponible)
@@ -242,10 +218,12 @@ namespace NOMINA_2025
                 mensaje = "Directorio sin información de empresa disponible.";
             }
 
-            _lblEstadoPrincipal.Text = mensaje;
-            _lblEstadoPrincipal.ForeColor = color;
+            lblEstadoPrincipal.Text = mensaje;
+            lblEstadoPrincipal.ForeColor = color;
 
-            _ayudaPrincipal?.SetToolTip(_lblEstadoPrincipal, mensaje);
+            _ayudaPrincipal?.SetToolTip(lblEstadoPrincipal, mensaje);
+
+            prgProcesamientoRuep.Visible = _procesandoRuep;
         }
 
         // ── Load / Shown ──────────────────────────────────────────────────
@@ -482,7 +460,7 @@ namespace NOMINA_2025
         // ── Eventos de toolbar — Personal ─────────────────────────────────
         private async void tsCRUDPersonal_Click(object sender, EventArgs e)
         {
-            await EjecutarConValidacionRuep((rutaTrabajo, rutaRUEP) => AbrirFormEdicionPersonal(rutaRUEP), "No se ha encontrado el archivo RUEP.dat.\n\n" + "¿Desea generarlo ahora?", preguntarContinuarDespuesGenerar: false, sincronizarAntesDeAbrir: true);
+            await EjecutarConValidacionRuep((rutaTrabajo, rutaRUEP) => AbrirFormEdicionPersonal(rutaRUEP), sincronizarAntesDeAbrir: true);
         }
 
         private void tsmImpresion_Click(object sender, EventArgs e)
@@ -493,7 +471,7 @@ namespace NOMINA_2025
         // ── Eventos de toolbar — Nómina ───────────────────────────────────
         private async void tsmIniciarCaptura_Click(object sender, EventArgs e)
         {
-            await EjecutarConValidacionRuep((rutaTrabajo, rutaRUEP) => AbrirFormCaptura(rutaTrabajo, rutaRUEP), "No se ha encontrado el archivo RUEP.dat.\n\n¿Desea generarlo para iniciar la captura de nómina?", preguntarContinuarDespuesGenerar: true);
+            await EjecutarConValidacionRuep((rutaTrabajo, rutaRUEP) => AbrirFormCaptura(rutaTrabajo, rutaRUEP));
         }
 
         private void tsmImpresionNomina_Click(object sender, EventArgs e)
@@ -504,7 +482,7 @@ namespace NOMINA_2025
         // ── Eventos de toolbar — Configuración ───────────────────────────
         private async void tsDatosDeLaEmpresa_Click(object sender, EventArgs e)
         {
-            await EjecutarConValidacionRuep((rutaTrabajo, rutaRUEP) => AbrirFormEmpresaUnificado(rutaRUEP), "No se ha encontrado el archivo RUEP.dat.\n\n¿Desea generarlo para acceder a los datos de la empresa?");
+            await EjecutarConValidacionRuep((rutaTrabajo, rutaRUEP) => AbrirFormEmpresaUnificado(rutaRUEP));
         }
 
         private void tsMostrarTarifasImpuestos_Click(object sender, EventArgs e)
@@ -1193,7 +1171,7 @@ namespace NOMINA_2025
                 try
                 {
                     // Descifrar y leer el JSON sin modificarlo.
-                    JObject datos = CryptoService.LoadEncrypted<JObject>(rutaRUEP);
+                    JObject datos = RuepArchivo.Leer(rutaRUEP);
 
                     if (datos == null)
                         throw new InvalidDataException("No fue posible obtener los datos del RUEP.");
@@ -1537,7 +1515,7 @@ namespace NOMINA_2025
 
         // ── Validación de RUEP antes de abrir Forms ───────────────────────
         /// Patrón central para validar/generar RUEP.dat antes de ejecutar cualquier acción que lo requiera.
-        private async Task EjecutarConValidacionRuep(Action<string, string> accionFinal, string mensajeGeneracion, bool preguntarContinuarDespuesGenerar = false, bool sincronizarAntesDeAbrir = false)
+        private async Task EjecutarConValidacionRuep(Action<string, string> accionFinal, bool sincronizarAntesDeAbrir = false)
         {
             if (_procesandoRuep)
                 return;
@@ -1561,10 +1539,8 @@ namespace NOMINA_2025
                     return;
                 }
 
-                if (MessageBox.Show(mensajeGeneracion, "RUEP.dat no encontrado", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-                {
-                    return;
-                }
+                MessageBox.Show(this, "Se generará el archivo RUEP.dat, con el cual trabajará el nuevo sistema de Nómina.\n\nLa generación no modificará los datos de los archivos originales.",
+                    "Generación de RUEP", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             else
             {
@@ -1582,9 +1558,16 @@ namespace NOMINA_2025
             try
             {
                 _procesandoRuep = true;
+
+                _faseProcesamientoRuep = requiereGeneracion ? "Generando RUEP.dat..." : "Consultando información de personal...";
                 UseWaitCursor = true;
-                ActualizarPresentacionPrincipal();
+
                 Enabled = false;
+
+                ActualizarPresentacionPrincipal();
+
+                // Repintar el indicador antes de iniciar el procesamiento.
+                Refresh();
 
                 // Generación fuera del hilo de interfaz.
                 if (requiereGeneracion)
@@ -1604,6 +1587,8 @@ namespace NOMINA_2025
                 {
                     try
                     {
+                        _faseProcesamientoRuep = "Sincronizando información de personal con BD...";
+                        ActualizarPresentacionPrincipal();
                         sync = await Task.Run(() => BDSyncService.SincronizarRUEP(rutaRUEP));
                     }
                     catch (Exception ex)
@@ -1615,6 +1600,7 @@ namespace NOMINA_2025
             finally
             {
                 _procesandoRuep = false;
+                _faseProcesamientoRuep = "";
 
                 UseWaitCursor = false;
                 Enabled = true;
@@ -1639,60 +1625,49 @@ namespace NOMINA_2025
                 MessageBox.Show("RUEP.dat está disponible, pero no fue posible completar la sincronización con BD.\n\n" + errorSincronizacion, "Sincronización", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
 
-            MostrarResultadoSincronizacion(sync);
-
-            if (requiereGeneracion)
-            {
-                MessageBox.Show("RUEP.dat generado correctamente. Se recomienda verificar los datos del personal antes de continuar.", "RUEP generado", MessageBoxButtons.OK, MessageBoxIcon.Information);
-
-                if (preguntarContinuarDespuesGenerar && MessageBox.Show("¿Desea continuar?", "Continuar", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-                {
-                    return;
-                }
-            }
+            MostrarResultadoSincronizacion(sync, rutaRUEP);
 
             accionFinal(rutaTrabajo, rutaRUEP);
         }
 
-        internal static void MostrarDetalleDesplazable(IWin32Window propietario, string titulo, string encabezado, IEnumerable<string> detalles)
-        {
-            using var ventana = new FormDetalleInformacion();
-
-            ventana.CargarInformacion(titulo, encabezado, detalles);
-            ventana.ShowDialog(propietario);
-        }
-
-        private void MostrarResultadoSincronizacion(SyncResult sync)
+        private void MostrarResultadoSincronizacion(SyncResult sync, string rutaRUEP)
         {
             if (sync == null)
                 return;
 
-            if (!sync.HuboCambios && !sync.TieneDiscrepancias && sync.PendientesAlta == 0)
-            {
+            var pendientes = sync.PersonalPendiente.Distinct().OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+            
+            string clave = Path.GetFullPath(rutaRUEP);
+            string estadoPendientes = string.Join(Environment.NewLine, pendientes);
+
+            _ultimoAvisoPersonalPendiente.TryGetValue(clave, out string estadoAnterior);
+
+            bool hayNovedadesPendientes = pendientes.Count > 0 && estadoPendientes != estadoAnterior;
+
+            _ultimoAvisoPersonalPendiente[clave] = estadoPendientes;
+
+            // No interrumpir al contador si no hay novedades.
+            if (!sync.HuboCambios && !hayNovedadesPendientes)
                 return;
-            }
 
-            string resumen = "Consulta de información de personal finalizada.\n\n" + $"Empleados actualizados: {sync.Actualizados}\n" + $"Empleados sin cambios: {sync.SinCambios}\n" + $"Empleados pendientes: {sync.PendientesAlta}";
+            string mensaje = "Consulta de información de personal finalizada.\n\n" + $"Empleados actualizados: {sync.Actualizados}";
 
-            if (sync.PendientesAlta > 0)
+            if (hayNovedadesPendientes)
             {
-                resumen += "\n\nLos nuevos empleados podrán consultarse desde Edición Central de Personal.";
+                mensaje += $"\n\nNuevos empleados localizados: " + $"{pendientes.Count}\n";
+
+                // Evitar mensajes excesivamente extensos.
+                mensaje += "\n" + string.Join( Environment.NewLine, pendientes.Take(5));
+
+                if (pendientes.Count > 5)
+                {
+                    mensaje += $"\n... y {pendientes.Count - 5} más.";
+                }
+
+                mensaje += "\n\nLos nuevos empleados podrán consultarse desde Edición Central de Personal.\n\nDeberá confirmar su fecha laboral y completar su ingreso diario normal.";
             }
 
-            if (!sync.TieneDiscrepancias)
-            {
-                MessageBox.Show(this, resumen, "Sincronización de personal", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-
-            resumen += "\n\nObservaciones registradas: " + sync.Discrepancias.Count + "\n\n¿Desea consultar el detalle?";
-
-            DialogResult respuesta = MessageBox.Show(this, resumen, "Sincronización de personal", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2);
-
-            if (respuesta == DialogResult.Yes)
-            {
-                MostrarDetalleDesplazable(this, "Detalle de sincronización", $"Observaciones encontradas: {sync.Discrepancias.Count}", sync.Discrepancias);
-            }
+            MessageBox.Show(this, mensaje, "Sincronización de personal", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private bool ExistenArchivosBaseParaRuep(string ruta)

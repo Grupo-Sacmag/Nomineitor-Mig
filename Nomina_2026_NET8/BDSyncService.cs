@@ -16,6 +16,7 @@ namespace Nomina_2026_NET8
         public int Actualizados { get; set; }
         public int SinCambios { get; set; }
         public int PendientesAlta { get; set; }
+        public List<string> PersonalPendiente { get; } = new();
         public List<string> Discrepancias { get; set; } = new();
         public bool HuboCambios => Nuevos > 0 || Actualizados > 0;
 
@@ -119,6 +120,12 @@ namespace Nomina_2026_NET8
                 documentoNuevo["clave_empresa"] = clave;
             }
 
+            // Verificar que la clave de BD corresponde a la empresa registrada en RUEP.
+            if (!ClavesEmpresa.TryGetValue(root.clave_empresa.Trim(), out int idEmpresaBD) || idEmpresaBD != root.idEmpresa)
+            {
+                throw new InvalidOperationException("La clave de BD no corresponde a la empresa registrada en RUEP.dat. No se realizó la sincronización.");
+            }
+
             // GEOAMBIENTE no participa en la sincronización.
             if (string.Equals(root.clave_empresa, "GEOAMBIENTE", StringComparison.OrdinalIgnoreCase))
             {
@@ -146,43 +153,8 @@ namespace Nomina_2026_NET8
             if (JToken.DeepEquals(original, documentoNuevo))
                 return;
 
-            string carpeta = Path.GetDirectoryName(Path.GetFullPath(rutaRUEP))!;
-            string carpetaRespaldos = Path.Combine(carpeta, "Respaldos_RUEP");
-
-            Directory.CreateDirectory(carpetaRespaldos);
-
-            string id = Guid.NewGuid().ToString("N");
-            string temporal = Path.Combine(carpeta, $".RUEP_SYNC_{id}.tmp");
-            string respaldo = Path.Combine(carpetaRespaldos, $"RUEP_SYNC_{DateTime.Now:yyyyMMdd_HHmmss_fff}_{id}.dat");
-
-            try
-            {
-                CryptoService.SaveEncrypted(temporal, documentoNuevo, indented: true);
-                JObject verificado = CryptoService.LoadEncrypted<JObject>(temporal);
-
-                if (!JToken.DeepEquals(verificado, documentoNuevo))
-                {
-                    throw new InvalidDataException("La verificación del RUEP sincronizado falló.");
-                }
-
-                RuepService.ValidarIdentificadores(verificado.ToObject<RuepRoot>());
-
-                // Evitar sobrescribir cambios de otra sesión.
-                JObject discoActual = CryptoService.LoadEncrypted<JObject>(rutaRUEP);
-
-                if (!JToken.DeepEquals(discoActual, original))
-                {
-                    throw new InvalidOperationException("RUEP.dat fue modificado desde otra sesión.");
-                }
-
-                File.Replace(temporal, rutaRUEP, respaldo);
-            }
-            finally
-            {
-                if (File.Exists(temporal))
-                    File.Delete(temporal);
-            }
-        }        
+            RuepArchivo.Guardar(rutaRUEP, original, documentoNuevo, sincronizacion: true);
+        }
 
         public static List<string> VerificarDuplicadoEnBD(string claveEmpresa, string rfc, string curp)
         {
@@ -234,13 +206,7 @@ namespace Nomina_2026_NET8
             using var da = new SqlDataAdapter(cmd);
             da.Fill(dt);
             return dt;
-        }
-
-        private static string NormalizarClaveConsulta(string valor)
-        {
-            string resultado = new string((valor ?? "").Where(c => !char.IsWhiteSpace(c)).ToArray()).ToUpperInvariant();
-            return resultado == "-" ? "" : resultado;
-        }
+        }        
 
         internal static ResultadoConsultaPersonalBD ConsultarNuevosEmpleados(string claveEmpresa, int idEmpresa, IReadOnlyCollection<EmpleadoCompleto> personalLocal)
         {
@@ -266,8 +232,8 @@ namespace Nomina_2026_NET8
             var idsLocales = personalLocal.Select(e => e.Id).ToHashSet();
 
             // Detectar identificadores repetidos en BD.
-            var rfcRepetidos = filas.Select(f => NormalizarClaveConsulta(ObtenerDatoBD(f, "rfc"))).Where(v => v.Length > 0).GroupBy(v => v).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
-            var curpRepetidas = filas.Select(f => NormalizarClaveConsulta(ObtenerDatoBD(f, "curp"))).Where(v => v.Length > 0).GroupBy(v => v).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+            var rfcRepetidos = filas.Select(f => NormalizarRFC(ObtenerDatoBD(f, "rfc"))).Where(v => v.Length > 0).GroupBy(v => v).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+            var curpRepetidas = filas.Select(f => NormalizarIdentidad(ObtenerDatoBD(f, "curp"))).Where(v => v.Length > 0).GroupBy(v => v).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
 
             string ahora = DateTime.Now.ToString("dd/MM/yyyy");
 
@@ -300,8 +266,8 @@ namespace Nomina_2026_NET8
                     continue;
                 }
 
-                string rfc = NormalizarClaveConsulta(registro.rfc);
-                string curp = NormalizarClaveConsulta(registro.cfdi?.curp);
+                string rfc = NormalizarRFC(registro.rfc);
+                string curp = NormalizarIdentidad(registro.cfdi?.curp);
 
                 if (rfcRepetidos.Contains(rfc) || curpRepetidas.Contains(curp))
                 {
@@ -547,27 +513,12 @@ namespace Nomina_2026_NET8
 
         private static string NormalizarIdentidad(string valor)
         {
-            string texto = (valor ?? "").Trim().ToUpperInvariant();
-
-            if (texto == "N/A" || texto == "NULL" || texto.Trim('0').Length == 0)
-            {
-                return "";
-            }
-
-            return texto;
+            return RuepService.NormalizarIdentificador(valor);
         }
 
         private static string NormalizarRFC(string valor)
         {
-            string rfc = NormalizarIdentidad(valor);
-
-            if (rfc == "XAXX010101000" ||
-                rfc == "XEXX010101000")
-            {
-                return "";
-            }
-
-            return rfc;
+            return RuepService.NormalizarRFCIdentificador(valor);
         }
 
         private static bool CoincideIdentidad(string valor1, string valor2)
@@ -590,10 +541,56 @@ namespace Nomina_2026_NET8
             return !conflictoRFC && !conflictoCURP && (coincideRFC || coincideCURP);
         }
 
-        private static string CrearKey(string rfc, string curp)
+        private static Dictionary<string, HashSet<int>> CrearIndiceIdentidad(IEnumerable<(int Id, string Clave)> registros)
         {
-            return
-                $"{rfc?.Trim().ToUpperInvariant()}|" + $"{curp?.Trim().ToUpperInvariant()}";
+            var indice = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var registro in registros)
+            {
+                RegistrarIdentidad(indice, registro.Clave, registro.Id);
+            }
+
+            return indice;
+        }
+
+        private static void RegistrarIdentidad(Dictionary<string, HashSet<int>> indice, string clave, int id)
+        {
+            if (string.IsNullOrWhiteSpace(clave))
+                return;
+
+            if (!indice.TryGetValue(clave, out var ids))
+            {
+                ids = new HashSet<int>();
+                indice[clave] = ids;
+            }
+
+            ids.Add(id);
+        }
+
+        private static bool IdentidadPerteneceAOtroId(Dictionary<string, HashSet<int>> indice, string clave, int id)
+        {
+            if (string.IsNullOrWhiteSpace(clave))
+                return false;
+
+            return indice.TryGetValue(clave, out var ids) && (ids.Count > 1 || !ids.Contains(id));
+        }
+
+        private static void ActualizarIndiceIdentidad(Dictionary<string, HashSet<int>> indice, string claveAnterior, string claveNueva, int id)
+        {
+            if (string.Equals(claveAnterior, claveNueva, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(claveAnterior) && indice.TryGetValue(claveAnterior, out var ids))
+            {
+                ids.Remove(id);
+
+                if (ids.Count == 0)
+                    indice.Remove(claveAnterior);
+            }
+
+            RegistrarIdentidad(indice, claveNueva, id);
         }
 
         private static SyncResult SincronizarPorRFC(RuepRoot root, DataTable dt, JObject documento)
@@ -627,6 +624,13 @@ namespace Nomina_2026_NET8
                 filasValidas.Add((id, fila));
             }
 
+            // Índices de identidad de SQL Server.
+            var indiceRFCBD = CrearIndiceIdentidad(filasValidas.Select(x => (x.Id, NormalizarRFC(x.Fila["rfc"]?.ToString()))));
+            var indiceCURPBD = CrearIndiceIdentidad(filasValidas.Select(x => (x.Id, NormalizarIdentidad(x.Fila["curp"]?.ToString()) )));
+
+            // Índices de identidad de RUEP.
+            var indiceRFCRuep = CrearIndiceIdentidad(root.personal.Select(e => (e.idEmpleado, NormalizarRFC(e.rfc))));
+            var indiceCURPRuep = CrearIndiceIdentidad(root.personal.Select(e => (e.idEmpleado, NormalizarIdentidad(e.cfdi?.curp))));
             var grupos = filasValidas.GroupBy(x => x.Id).OrderBy(g => g.Key);
 
             foreach (var grupo in grupos)
@@ -646,8 +650,7 @@ namespace Nomina_2026_NET8
                 string curpBD = NormalizarIdentidad(fila["curp"]?.ToString());
 
                 // Revisar identidades asignadas a otros IDs en BD.
-                bool identidadDuplicadaBD = filasValidas.Any(x => x.Id != id && (CoincideIdentidad(NormalizarRFC(x.Fila["rfc"]?.ToString()), rfcBD) ||
-                CoincideIdentidad(NormalizarIdentidad(x.Fila["curp"]?.ToString()), curpBD)));
+                bool identidadDuplicadaBD = IdentidadPerteneceAOtroId(indiceRFCBD, rfcBD, id) || IdentidadPerteneceAOtroId(indiceCURPBD, curpBD, id);
 
                 if (identidadDuplicadaBD)
                 {
@@ -656,7 +659,7 @@ namespace Nomina_2026_NET8
                 }
 
                 // Revisar identidades asignadas a otros IDs en RUEP.
-                bool identidadDuplicadaRuep = root.personal.Any(e => e.idEmpleado != id && (CoincideIdentidad(NormalizarRFC(e.rfc), rfcBD) || CoincideIdentidad(NormalizarIdentidad(e.cfdi?.curp), curpBD)));
+                bool identidadDuplicadaRuep = IdentidadPerteneceAOtroId(indiceRFCRuep, rfcBD, id) || IdentidadPerteneceAOtroId(indiceCURPRuep, curpBD, id);
 
                 if (identidadDuplicadaRuep)
                 {
@@ -681,7 +684,12 @@ namespace Nomina_2026_NET8
 
                     JObject antes = JObject.FromObject(empleado);
 
+                    string rfcAnterior = NormalizarRFC(empleado.rfc);
+                    string curpAnterior = NormalizarIdentidad(empleado.cfdi?.curp);
+
                     ActualizarCampos(empleado, fila, ahora, result, root.clave_empresa);
+                    ActualizarIndiceIdentidad(indiceRFCRuep, rfcAnterior, NormalizarRFC(empleado.rfc), id);
+                    ActualizarIndiceIdentidad(indiceCURPRuep, curpAnterior, NormalizarIdentidad(empleado.cfdi?.curp), id);
 
                     JObject despues = JObject.FromObject(empleado);
 
@@ -704,45 +712,20 @@ namespace Nomina_2026_NET8
                 string nombreBD = string.Join(" ", new[] { ObtenerDatoBD(fila, "apellidoP"), ObtenerDatoBD(fila, "apellidoM"), ObtenerDatoBD(fila, "nombre") }.Where(s => !string.IsNullOrWhiteSpace(s)));
                 string fechaReferencia = fila.Table.Columns.Contains("fecha") && fila["fecha"] is DateTime fechaBD ? fechaBD.ToString("dd/MM/yyyy") : "No disponible";
 
+                if (string.IsNullOrWhiteSpace(ObtenerDatoBD(fila, "nombre")))
+                {
+                    result.Discrepancias.Add($"ID {id}: empleado sin nombre registrado.");
+                    continue;
+                }
+
                 result.PendientesAlta++;
-                result.Discrepancias.Add($"ID {id} - {nombreBD}\nEmpleado localizado en BD sin expediente laboral.\n" +$"Fecha registrada en BD: {fechaReferencia}\nPendiente de confirmar fecha de ingreso laboral.");
+                result.PersonalPendiente.Add($"ID {id} - {nombreBD}");
             }
 
             RuepService.ValidarIdentificadores(root);
 
             return result;
-        }
-
-        private static JObject CrearRegistroBDV9(RuepEmpleado empleado)
-        {
-            JObject modelo = JObject.FromObject(empleado);
-            var registro = new JObject();
-
-            string[] camposV9 =
-            {
-                "idEmpleado",
-                "nombre",
-                "apellido_paterno",
-                "apellido_materno",
-                "rfc",
-                "nss_imss",
-                "fecha_alta",
-                "fecha_baja",
-                "ingresos",
-                "cfdi",
-                "datos_personales",
-                "historial_laboral",
-                "fecha_ultima_mod",
-                "modificado_por"
-            };
-
-            foreach (string campo in camposV9)
-            {
-                registro[campo] = modelo[campo]?.DeepClone() ?? JValue.CreateNull();
-            }
-
-            return registro;
-        }
+        }        
 
         private static string ResolverCampo(string ruepVal, string bdVal, List<string> discrepancias, string empleado, string campo)
         {

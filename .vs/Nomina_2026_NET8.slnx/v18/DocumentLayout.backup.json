@@ -3,31 +3,43 @@
   "WorkspaceRootPath": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\",
   "Documents": [
     {
-      "AbsoluteMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|c:\\users\\desarrollo.conta\\desktop\\github\\sacmag\\c#\\nomineitor-mig\\nomina_2026_net8\\formajusteantiguedad.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
-      "RelativeMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|solutionrelative:nomina_2026_net8\\formajusteantiguedad.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
+      "AbsoluteMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|c:\\users\\desarrollo.conta\\desktop\\github\\sacmag\\c#\\nomineitor-mig\\nomina_2026_net8\\formprincipal.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
+      "RelativeMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|solutionrelative:nomina_2026_net8\\formprincipal.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
     },
     {
-      "AbsoluteMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|c:\\users\\desarrollo.conta\\desktop\\github\\sacmag\\c#\\nomineitor-mig\\nomina_2026_net8\\formconsultapersonalbd.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
-      "RelativeMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|solutionrelative:nomina_2026_net8\\formconsultapersonalbd.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
+      "AbsoluteMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\nomina_2026_net8\\formprincipal.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}|Form",
+      "RelativeMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|solutionrelative:nomina_2026_net8\\formprincipal.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}|Form"
     },
     {
-      "AbsoluteMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|c:\\users\\desarrollo.conta\\desktop\\github\\sacmag\\c#\\nomineitor-mig\\nomina_2026_net8\\formconsultapersonalbd.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}|Form",
-      "RelativeMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|solutionrelative:nomina_2026_net8\\formconsultapersonalbd.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}|Form"
+      "AbsoluteMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|c:\\users\\desarrollo.conta\\desktop\\github\\sacmag\\c#\\nomineitor-mig\\nomina_2026_net8\\bdsyncservice.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
+      "RelativeMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|solutionrelative:nomina_2026_net8\\bdsyncservice.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|c:\\users\\desarrollo.conta\\desktop\\github\\sacmag\\c#\\nomineitor-mig\\nomina_2026_net8\\ruepservice.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
+      "RelativeMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|solutionrelative:nomina_2026_net8\\ruepservice.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
     },
     {
       "AbsoluteMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|c:\\users\\desarrollo.conta\\desktop\\github\\sacmag\\c#\\nomineitor-mig\\nomina_2026_net8\\formedicioncentralpersonal.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
       "RelativeMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|solutionrelative:nomina_2026_net8\\formedicioncentralpersonal.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
     },
     {
-      "AbsoluteMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|c:\\users\\desarrollo.conta\\desktop\\github\\sacmag\\c#\\nomineitor-mig\\nomina_2026_net8\\formseleccionfechalaboral.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
-      "RelativeMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|solutionrelative:nomina_2026_net8\\formseleccionfechalaboral.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
+      "AbsoluteMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|c:\\users\\desarrollo.conta\\desktop\\github\\sacmag\\c#\\nomineitor-mig\\nomina_2026_net8\\ruepgenerator.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
+      "RelativeMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|solutionrelative:nomina_2026_net8\\ruepgenerator.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
     },
     {
-      "AbsoluteMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|c:\\users\\desarrollo.conta\\desktop\\github\\sacmag\\c#\\nomineitor-mig\\nomina_2026_net8\\formseleccionfechalaboral.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}|Form",
-      "RelativeMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|solutionrelative:nomina_2026_net8\\formseleccionfechalaboral.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}|Form"
+      "AbsoluteMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|c:\\users\\desarrollo.conta\\desktop\\github\\sacmag\\c#\\nomineitor-mig\\nomina_2026_net8\\rueparchivo.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
+      "RelativeMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|solutionrelative:nomina_2026_net8\\rueparchivo.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
     },
     {
-      "AbsoluteMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|c:\\users\\desarrollo.conta\\desktop\\github\\sacmag\\c#\\nomineitor-mig\\nomina_2026_net8\\formedicioncentralpersonal.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}|Form",
+      "AbsoluteMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|c:\\users\\desarrollo.conta\\desktop\\github\\sacmag\\c#\\nomineitor-mig\\nomina_2026_net8\\formcaptura.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}",
+      "RelativeMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|solutionrelative:nomina_2026_net8\\formcaptura.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\nomina_2026_net8\\formcaptura.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}|Form",
+      "RelativeMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|solutionrelative:nomina_2026_net8\\formcaptura.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}|Form"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\nomina_2026_net8\\formedicioncentralpersonal.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}|Form",
       "RelativeMoniker": "D:0:0:{3FA87DAD-18D9-6445-6882-E838C59D8445}|Nomina_2026_NET8\\Nomina_2026_NET8.csproj|solutionrelative:nomina_2026_net8\\formedicioncentralpersonal.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}|Form"
     }
   ],
@@ -38,98 +50,88 @@
       "DocumentGroups": [
         {
           "DockedWidth": 332,
-          "SelectedChildIndex": 3,
+          "SelectedChildIndex": 1,
           "Children": [
             {
               "$type": "Document",
-              "DocumentIndex": 6,
+              "DocumentIndex": 1,
+              "Title": "FormPrincipal.cs [Dise\u00F1o]",
+              "DocumentMoniker": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\FormPrincipal.cs",
+              "RelativeDocumentMoniker": "Nomina_2026_NET8\\FormPrincipal.cs",
+              "ToolTip": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\FormPrincipal.cs [Dise\u00F1o]",
+              "RelativeToolTip": "Nomina_2026_NET8\\FormPrincipal.cs [Dise\u00F1o]",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
+              "WhenOpened": "2026-12-09T16:49:41.722Z",
+              "IsPinned": true,
+              "EditorCaption": " [Dise\u00F1o]",
+              "OwnerCaption": "%2"
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 0,
+              "Title": "FormPrincipal.cs",
+              "DocumentMoniker": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\FormPrincipal.cs",
+              "RelativeDocumentMoniker": "Nomina_2026_NET8\\FormPrincipal.cs",
+              "ToolTip": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\FormPrincipal.cs",
+              "RelativeToolTip": "Nomina_2026_NET8\\FormPrincipal.cs",
+              "ViewState": "AgIAAIIEAAAAAAAAAAAlwJMEAAARAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
+              "WhenOpened": "2026-12-09T16:49:43.969Z",
+              "IsPinned": true,
+              "EditorCaption": "",
+              "OwnerCaption": "%2"
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 9,
               "Title": "FormEDICIONCENTRALPERSONAL.cs [Dise\u00F1o]",
               "DocumentMoniker": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\FormEDICIONCENTRALPERSONAL.cs",
               "RelativeDocumentMoniker": "Nomina_2026_NET8\\FormEDICIONCENTRALPERSONAL.cs",
               "ToolTip": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\FormEDICIONCENTRALPERSONAL.cs [Dise\u00F1o]",
               "RelativeToolTip": "Nomina_2026_NET8\\FormEDICIONCENTRALPERSONAL.cs [Dise\u00F1o]",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
-              "WhenOpened": "2026-12-08T22:26:26.461Z",
-              "IsPinned": true,
-              "EditorCaption": " [Dise\u00F1o]"
+              "WhenOpened": "2026-12-09T18:28:56.837Z",
+              "IsPinned": true
             },
             {
               "$type": "Document",
-              "DocumentIndex": 3,
+              "DocumentIndex": 4,
               "Title": "FormEDICIONCENTRALPERSONAL.cs",
               "DocumentMoniker": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\FormEDICIONCENTRALPERSONAL.cs",
               "RelativeDocumentMoniker": "Nomina_2026_NET8\\FormEDICIONCENTRALPERSONAL.cs",
               "ToolTip": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\FormEDICIONCENTRALPERSONAL.cs",
               "RelativeToolTip": "Nomina_2026_NET8\\FormEDICIONCENTRALPERSONAL.cs",
-              "ViewState": "AgIAAJ4OAAAAAAAAAADwv7YOAABWAAAAAAAAAA==",
+              "ViewState": "AgIAAIQOAAAAAAAAAAAtwJgOAAAMAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
-              "WhenOpened": "2026-12-04T00:42:24.893Z",
+              "WhenOpened": "2026-12-09T18:10:55.373Z",
               "IsPinned": true,
-              "EditorCaption": ""
+              "OwnerCaption": "%2"
             },
             {
               "$type": "Document",
-              "DocumentIndex": 5,
-              "Title": "FormSeleccionFechaLaboral.cs [Dise\u00F1o]",
-              "DocumentMoniker": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\FormSeleccionFechaLaboral.cs",
-              "RelativeDocumentMoniker": "Nomina_2026_NET8\\FormSeleccionFechaLaboral.cs",
-              "ToolTip": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\FormSeleccionFechaLaboral.cs [Dise\u00F1o]",
-              "RelativeToolTip": "Nomina_2026_NET8\\FormSeleccionFechaLaboral.cs [Dise\u00F1o]",
+              "DocumentIndex": 8,
+              "Title": "FormCaptura.cs [Design]",
+              "DocumentMoniker": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\FormCaptura.cs",
+              "RelativeDocumentMoniker": "Nomina_2026_NET8\\FormCaptura.cs",
+              "ToolTip": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\FormCaptura.cs [Design]",
+              "RelativeToolTip": "Nomina_2026_NET8\\FormCaptura.cs [Design]",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
-              "WhenOpened": "2026-12-09T00:27:45.593Z",
+              "WhenOpened": "2026-12-09T19:57:11.117Z",
+              "IsPinned": true
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 7,
+              "Title": "FormCaptura.cs",
+              "DocumentMoniker": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\FormCaptura.cs",
+              "RelativeDocumentMoniker": "Nomina_2026_NET8\\FormCaptura.cs",
+              "ToolTip": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\FormCaptura.cs",
+              "RelativeToolTip": "Nomina_2026_NET8\\FormCaptura.cs",
+              "ViewState": "AgIAAMMHAAAAAAAAAADwv9QHAABlAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
+              "WhenOpened": "2026-12-09T19:57:12.995Z",
               "IsPinned": true,
-              "EditorCaption": " [Dise\u00F1o]"
-            },
-            {
-              "$type": "Document",
-              "DocumentIndex": 0,
-              "Title": "FormAjusteAntiguedad.cs",
-              "DocumentMoniker": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\FormAjusteAntiguedad.cs",
-              "RelativeDocumentMoniker": "Nomina_2026_NET8\\FormAjusteAntiguedad.cs",
-              "ToolTip": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\FormAjusteAntiguedad.cs",
-              "RelativeToolTip": "Nomina_2026_NET8\\FormAjusteAntiguedad.cs",
-              "ViewState": "AgIAAAAAAAAAAAAAAAAAABAAAAAwAAAAAAAAAA==",
-              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
-              "WhenOpened": "2026-12-09T00:42:03.893Z",
-              "EditorCaption": ""
-            },
-            {
-              "$type": "Document",
-              "DocumentIndex": 1,
-              "Title": "FormConsultaPersonalBD.cs",
-              "DocumentMoniker": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\FormConsultaPersonalBD.cs",
-              "RelativeDocumentMoniker": "Nomina_2026_NET8\\FormConsultaPersonalBD.cs",
-              "ToolTip": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\FormConsultaPersonalBD.cs",
-              "RelativeToolTip": "Nomina_2026_NET8\\FormConsultaPersonalBD.cs",
-              "ViewState": "AgIAACYAAAAAAAAAAAAvwD8AAAAXAAAAAAAAAA==",
-              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
-              "WhenOpened": "2026-12-09T00:39:54.56Z",
-              "EditorCaption": ""
-            },
-            {
-              "$type": "Document",
-              "DocumentIndex": 2,
-              "Title": "FormConsultaPersonalBD.cs [Dise\u00F1o]",
-              "DocumentMoniker": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\FormConsultaPersonalBD.cs",
-              "RelativeDocumentMoniker": "Nomina_2026_NET8\\FormConsultaPersonalBD.cs",
-              "ToolTip": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\FormConsultaPersonalBD.cs [Dise\u00F1o]",
-              "RelativeToolTip": "Nomina_2026_NET8\\FormConsultaPersonalBD.cs [Dise\u00F1o]",
-              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
-              "WhenOpened": "2026-12-09T00:39:53.153Z",
-              "EditorCaption": " [Dise\u00F1o]"
-            },
-            {
-              "$type": "Document",
-              "DocumentIndex": 4,
-              "Title": "FormSeleccionFechaLaboral.cs",
-              "DocumentMoniker": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\FormSeleccionFechaLaboral.cs",
-              "RelativeDocumentMoniker": "Nomina_2026_NET8\\FormSeleccionFechaLaboral.cs",
-              "ToolTip": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\FormSeleccionFechaLaboral.cs",
-              "RelativeToolTip": "Nomina_2026_NET8\\FormSeleccionFechaLaboral.cs",
-              "ViewState": "AgIAAAwAAAAAAAAAAAAIwCkAAAAkAAAAAAAAAA==",
-              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
-              "WhenOpened": "2026-12-09T00:38:03.46Z",
-              "EditorCaption": ""
+              "OwnerCaption": "%2"
             },
             {
               "$type": "Bookmark",
@@ -146,6 +148,59 @@
             {
               "$type": "Bookmark",
               "Name": "ST:0:0:{aa2115a1-9712-457b-9047-dbb71ca2cdd2}"
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 5,
+              "Title": "RuepGenerator.cs",
+              "DocumentMoniker": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\RuepGenerator.cs",
+              "RelativeDocumentMoniker": "Nomina_2026_NET8\\RuepGenerator.cs",
+              "ToolTip": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\RuepGenerator.cs",
+              "RelativeToolTip": "Nomina_2026_NET8\\RuepGenerator.cs",
+              "ViewState": "AgIAAGQBAAAAAAAAAAAtwHgBAABAAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
+              "WhenOpened": "2026-12-09T23:49:35.923Z",
+              "OwnerCaption": "%2"
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 2,
+              "Title": "BDSyncService.cs",
+              "DocumentMoniker": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\BDSyncService.cs",
+              "RelativeDocumentMoniker": "Nomina_2026_NET8\\BDSyncService.cs",
+              "ToolTip": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\BDSyncService.cs",
+              "RelativeToolTip": "Nomina_2026_NET8\\BDSyncService.cs",
+              "ViewState": "AgIAAAAAAAAAAAAAAAAAABwAAAAyAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
+              "WhenOpened": "2026-12-09T23:47:24.401Z",
+              "EditorCaption": "",
+              "OwnerCaption": "%2"
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 6,
+              "Title": "RuepArchivo.cs",
+              "DocumentMoniker": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\RuepArchivo.cs",
+              "RelativeDocumentMoniker": "Nomina_2026_NET8\\RuepArchivo.cs",
+              "ToolTip": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\RuepArchivo.cs",
+              "RelativeToolTip": "Nomina_2026_NET8\\RuepArchivo.cs",
+              "ViewState": "AgIAAAAAAAAAAAAAAAAAAAoAAAAJAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
+              "WhenOpened": "2026-12-09T23:17:13.452Z",
+              "OwnerCaption": "%2"
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 3,
+              "Title": "RuepService.cs",
+              "DocumentMoniker": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\RuepService.cs",
+              "RelativeDocumentMoniker": "Nomina_2026_NET8\\RuepService.cs",
+              "ToolTip": "C:\\Users\\desarrollo.conta\\Desktop\\GITHUB\\SACMAG\\C#\\Nomineitor-Mig\\Nomina_2026_NET8\\RuepService.cs",
+              "RelativeToolTip": "Nomina_2026_NET8\\RuepService.cs",
+              "ViewState": "AgIAAD0BAAAAAAAAAAAqwFIBAAAhAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
+              "WhenOpened": "2026-12-09T23:15:52.064Z",
+              "OwnerCaption": "%2"
             }
           ]
         },

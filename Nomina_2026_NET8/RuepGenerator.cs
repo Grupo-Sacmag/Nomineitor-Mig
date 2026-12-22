@@ -374,8 +374,8 @@ namespace Nomina_2026_NET8
                 CryptoService.SaveEncrypted(temporal, ruep, indented: true);
 
                 // Comprobar que lo escrito se descifra bien.
-                JObject verificado = CryptoService.LoadEncrypted<JObject>(temporal);
-                JObject esperado = JObject.Parse(ruep.ToString(Newtonsoft.Json.Formatting.None));
+                JObject verificado = RuepArchivo.Leer(temporal);
+                JObject esperado = RuepArchivo.Interpretar(ruep.ToString(Newtonsoft.Json.Formatting.None));
 
                 if (verificado == null || !JToken.DeepEquals(verificado, esperado))
                 {

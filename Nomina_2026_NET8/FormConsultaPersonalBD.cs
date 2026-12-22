@@ -28,7 +28,7 @@ namespace Nomina_2026_NET8
 
             EmpleadoSeleccionado = null;
 
-            lblResumen.Text = $"Empleados disponibles: {_resultado.Empleados.Count} | " + $"Observaciones: {_resultado.Observaciones.Count}";
+            lblResumen.Text = $"Nuevos empleados disponibles: " + $"{_resultado.Empleados.Count}";
             lblAviso.Text = "Confirme la fecha de ingreso laboral con los archivos .dno o la información de RH. La fecha de BD es únicamente una referencia.";
 
             dtpAlta.MinDate = new DateTime(1940, 1, 1);
@@ -49,8 +49,7 @@ namespace Nomina_2026_NET8
 
             dgvPersonalBD.ClearSelection();
             dgvPersonalBD.CurrentCell = null;
-
-            btnObservaciones.Enabled = _resultado.Observaciones.Count > 0;
+            
             btnPreparar.Enabled = false;
 
             dtpAlta.Checked = false;
@@ -78,16 +77,6 @@ namespace Nomina_2026_NET8
         private void ActualizarEstadoSeleccion()
         {
             btnPreparar.Enabled = dgvPersonalBD.SelectedRows.Count == 1 && dgvPersonalBD.SelectedRows[0].Tag is EmpleadoPendienteBD && dtpAlta.Checked;
-        }
-
-        private void btnObservaciones_Click(object sender, EventArgs e)
-        {
-            if (_resultado == null || _resultado.Observaciones.Count == 0)
-            {
-                return;
-            }
-
-            FormPrincipal.MostrarDetalleDesplazable(this, "Observaciones de la consulta", $"Observaciones: {_resultado.Observaciones.Count}", _resultado.Observaciones);
         }
 
         private void btnPreparar_Click(object sender, EventArgs e)

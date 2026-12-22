@@ -98,6 +98,8 @@
             txtEmailEmpresa = new TextBox();
             lblEmailEmpresa = new Label();
             gbFiscales = new GroupBox();
+            panel1 = new Panel();
+            linklblSAT = new LinkLabel();
             txtPuesto = new TextBox();
             lblPuesto = new Label();
             label2 = new Label();
@@ -151,12 +153,12 @@
             tsMostrarConBaja = new ToolStripMenuItem();
             tsMostrarSinBaja = new ToolStripMenuItem();
             tsMostrarAmbos = new ToolStripMenuItem();
+            tsSinIngresoDiario = new ToolStripMenuItem();
             tsConsultarNuevosBD = new ToolStripButton();
             btnAgregarEmpleado = new Button();
             btnBuscarEnDGV = new Button();
             dtpFechaIngreso = new DateTimePicker();
             dtpFechaBaja = new DateTimePicker();
-            linklblSAT = new LinkLabel();
             ((System.ComponentModel.ISupportInitialize)dgvEditPersonal).BeginInit();
             gbDatosPersonales.SuspendLayout();
             gbIngresos.SuspendLayout();
@@ -164,6 +166,7 @@
             panelCFDICompleto.SuspendLayout();
             gbContactoEmpresa.SuspendLayout();
             gbFiscales.SuspendLayout();
+            panel1.SuspendLayout();
             gpContactoPersonal.SuspendLayout();
             gbDatosDomiciliarios.SuspendLayout();
             toolStrip1.SuspendLayout();
@@ -889,7 +892,7 @@
             // 
             // gbFiscales
             // 
-            gbFiscales.Controls.Add(linklblSAT);
+            gbFiscales.Controls.Add(panel1);
             gbFiscales.Controls.Add(txtPuesto);
             gbFiscales.Controls.Add(lblPuesto);
             gbFiscales.Controls.Add(label2);
@@ -906,6 +909,26 @@
             gbFiscales.TabIndex = 25;
             gbFiscales.TabStop = false;
             gbFiscales.Text = "Fiscales";
+            // 
+            // panel1
+            // 
+            panel1.Controls.Add(linklblSAT);
+            panel1.Location = new Point(81, 70);
+            panel1.Name = "panel1";
+            panel1.Size = new Size(693, 41);
+            panel1.TabIndex = 59;
+            // 
+            // linklblSAT
+            // 
+            linklblSAT.Dock = DockStyle.Fill;
+            linklblSAT.Location = new Point(0, 0);
+            linklblSAT.Name = "linklblSAT";
+            linklblSAT.Size = new Size(693, 41);
+            linklblSAT.TabIndex = 58;
+            linklblSAT.TabStop = true;
+            linklblSAT.Text = "Enlae de datos (SAT)";
+            linklblSAT.TextAlign = ContentAlignment.MiddleCenter;
+            linklblSAT.LinkClicked += linklblSAT_LinkClicked;
             // 
             // txtPuesto
             // 
@@ -1323,7 +1346,7 @@
             // tsFiltrar
             // 
             tsFiltrar.DisplayStyle = ToolStripItemDisplayStyle.Text;
-            tsFiltrar.DropDownItems.AddRange(new ToolStripItem[] { tsOrdenarAlfabeticamente, tsOrdenarPorID, ordenarPorFechaDeIngresoToolStripMenuItem, tsMostrarPersonal });
+            tsFiltrar.DropDownItems.AddRange(new ToolStripItem[] { tsOrdenarAlfabeticamente, tsOrdenarPorID, ordenarPorFechaDeIngresoToolStripMenuItem, tsMostrarPersonal, tsSinIngresoDiario });
             tsFiltrar.Image = (Image)resources.GetObject("tsFiltrar.Image");
             tsFiltrar.ImageTransparentColor = Color.Magenta;
             tsFiltrar.Name = "tsFiltrar";
@@ -1421,6 +1444,14 @@
             tsMostrarAmbos.Text = "Ambos";
             tsMostrarAmbos.Click += tsMostrarAmbos_Click;
             // 
+            // tsSinIngresoDiario
+            // 
+            tsSinIngresoDiario.CheckOnClick = true;
+            tsSinIngresoDiario.Name = "tsSinIngresoDiario";
+            tsSinIngresoDiario.Size = new Size(230, 22);
+            tsSinIngresoDiario.Text = "Sin ingreso diario normal";
+            tsSinIngresoDiario.Click += tsSinIngresoDiario_Click;
+            // 
             // tsConsultarNuevosBD
             // 
             tsConsultarNuevosBD.DisplayStyle = ToolStripItemDisplayStyle.Text;
@@ -1480,16 +1511,6 @@
             dtpFechaBaja.TabIndex = 62;
             dtpFechaBaja.TabStop = false;
             // 
-            // linklblSAT
-            // 
-            linklblSAT.AutoSize = true;
-            linklblSAT.Location = new Point(86, 84);
-            linklblSAT.Name = "linklblSAT";
-            linklblSAT.Size = new Size(93, 15);
-            linklblSAT.TabIndex = 58;
-            linklblSAT.TabStop = true;
-            linklblSAT.Text = "Enlae de SAT";
-            // 
             // FormEDICIONCENTRALPERSONAL
             // 
             AutoScaleDimensions = new SizeF(7F, 15F);
@@ -1529,6 +1550,7 @@
             gbContactoEmpresa.PerformLayout();
             gbFiscales.ResumeLayout(false);
             gbFiscales.PerformLayout();
+            panel1.ResumeLayout(false);
             gpContactoPersonal.ResumeLayout(false);
             gpContactoPersonal.PerformLayout();
             gbDatosDomiciliarios.ResumeLayout(false);
@@ -1666,5 +1688,7 @@
         private ToolStripSeparator tssAntiguedad;
         private ToolStripMenuItem tsAjustarAntiguedad;
         private LinkLabel linklblSAT;
+        private ToolStripMenuItem tsSinIngresoDiario;
+        private Panel panel1;
     }
 }

@@ -17,7 +17,8 @@
         "runtime": {
           "lib/netstandard2.1/ClosedXML.dll": {
             "assemblyVersion": "0.105.0.0",
-            "fileVersion": "0.105.0.0"
+            "fileVersion": "0.105.0.0",
+            "localPath": "ClosedXML.dll"
           }
         }
       },
@@ -25,7 +26,8 @@
         "runtime": {
           "lib/netstandard2.1/ClosedXML.Parser.dll": {
             "assemblyVersion": "1.0.0.0",
-            "fileVersion": "1.0.0.0"
+            "fileVersion": "1.0.0.0",
+            "localPath": "ClosedXML.Parser.dll"
           }
         }
       },
@@ -36,7 +38,8 @@
         "runtime": {
           "lib/net8.0/DocumentFormat.OpenXml.dll": {
             "assemblyVersion": "3.1.1.0",
-            "fileVersion": "3.1.1.0"
+            "fileVersion": "3.1.1.0",
+            "localPath": "DocumentFormat.OpenXml.dll"
           }
         }
       },
@@ -47,7 +50,8 @@
         "runtime": {
           "lib/net8.0/DocumentFormat.OpenXml.Framework.dll": {
             "assemblyVersion": "3.1.1.0",
-            "fileVersion": "3.1.1.0"
+            "fileVersion": "3.1.1.0",
+            "localPath": "DocumentFormat.OpenXml.Framework.dll"
           }
         }
       },
@@ -55,7 +59,8 @@
         "runtime": {
           "lib/netstandard2.0/ExcelNumberFormat.dll": {
             "assemblyVersion": "1.1.0.0",
-            "fileVersion": "1.1.0.0"
+            "fileVersion": "1.1.0.0",
+            "localPath": "ExcelNumberFormat.dll"
           }
         }
       },
@@ -66,7 +71,8 @@
         "runtime": {
           "lib/net462/HtmlRenderer.dll": {
             "assemblyVersion": "1.5.2.0",
-            "fileVersion": "1.5.2.0"
+            "fileVersion": "1.5.2.0",
+            "localPath": "HtmlRenderer.dll"
           }
         }
       },
@@ -78,7 +84,8 @@
         "runtime": {
           "lib/net462/HtmlRenderer.PdfSharp.dll": {
             "assemblyVersion": "1.5.2.0",
-            "fileVersion": "1.5.2.0"
+            "fileVersion": "1.5.2.0",
+            "localPath": "HtmlRenderer.PdfSharp.dll"
           }
         }
       },
@@ -86,7 +93,8 @@
         "runtime": {
           "lib/netstandard2.1/Microsoft.Bcl.AsyncInterfaces.dll": {
             "assemblyVersion": "10.0.0.8",
-            "fileVersion": "10.0.826.23019"
+            "fileVersion": "10.0.826.23019",
+            "localPath": "Microsoft.Bcl.AsyncInterfaces.dll"
           }
         }
       },
@@ -97,7 +105,8 @@
         "runtime": {
           "lib/net8.0/Microsoft.Bcl.Cryptography.dll": {
             "assemblyVersion": "10.0.0.8",
-            "fileVersion": "10.0.826.23019"
+            "fileVersion": "10.0.826.23019",
+            "localPath": "Microsoft.Bcl.Cryptography.dll"
           }
         }
       },
@@ -105,7 +114,8 @@
         "runtime": {
           "lib/net6.0/Microsoft.Bcl.HashCode.dll": {
             "assemblyVersion": "6.0.0.0",
-            "fileVersion": "6.0.24.56208"
+            "fileVersion": "6.0.24.56208",
+            "localPath": "Microsoft.Bcl.HashCode.dll"
           }
         }
       },
@@ -130,48 +140,62 @@
         "runtime": {
           "lib/net8.0/Microsoft.Data.SqlClient.dll": {
             "assemblyVersion": "7.0.0.0",
-            "fileVersion": "7.0.1.26114"
+            "fileVersion": "7.0.1.26114",
+            "localPath": "Microsoft.Data.SqlClient.dll"
           }
         },
         "resources": {
           "lib/net8.0/cs/Microsoft.Data.SqlClient.resources.dll": {
-            "locale": "cs"
+            "locale": "cs",
+            "localPath": "cs/Microsoft.Data.SqlClient.resources.dll"
           },
           "lib/net8.0/de/Microsoft.Data.SqlClient.resources.dll": {
-            "locale": "de"
+            "locale": "de",
+            "localPath": "de/Microsoft.Data.SqlClient.resources.dll"
           },
           "lib/net8.0/es/Microsoft.Data.SqlClient.resources.dll": {
-            "locale": "es"
+            "locale": "es",
+            "localPath": "es/Microsoft.Data.SqlClient.resources.dll"
           },
           "lib/net8.0/fr/Microsoft.Data.SqlClient.resources.dll": {
-            "locale": "fr"
+            "locale": "fr",
+            "localPath": "fr/Microsoft.Data.SqlClient.resources.dll"
           },
           "lib/net8.0/it/Microsoft.Data.SqlClient.resources.dll": {
-            "locale": "it"
+            "locale": "it",
+            "localPath": "it/Microsoft.Data.SqlClient.resources.dll"
           },
           "lib/net8.0/ja/Microsoft.Data.SqlClient.resources.dll": {
-            "locale": "ja"
+            "locale": "ja",
+            "localPath": "ja/Microsoft.Data.SqlClient.resources.dll"
           },
           "lib/net8.0/ko/Microsoft.Data.SqlClient.resources.dll": {
-            "locale": "ko"
+            "locale": "ko",
+            "localPath": "ko/Microsoft.Data.SqlClient.resources.dll"
           },
           "lib/net8.0/pl/Microsoft.Data.SqlClient.resources.dll": {
-            "locale": "pl"
+            "locale": "pl",
+            "localPath": "pl/Microsoft.Data.SqlClient.resources.dll"
           },
           "lib/net8.0/pt-BR/Microsoft.Data.SqlClient.resources.dll": {
-            "locale": "pt-BR"
+            "locale": "pt-BR",
+            "localPath": "pt-BR/Microsoft.Data.SqlClient.resources.dll"
           },
           "lib/net8.0/ru/Microsoft.Data.SqlClient.resources.dll": {
-            "locale": "ru"
+            "locale": "ru",
+            "localPath": "ru/Microsoft.Data.SqlClient.resources.dll"
           },
           "lib/net8.0/tr/Microsoft.Data.SqlClient.resources.dll": {
-            "locale": "tr"
+            "locale": "tr",
+            "localPath": "tr/Microsoft.Data.SqlClient.resources.dll"
           },
           "lib/net8.0/zh-Hans/Microsoft.Data.SqlClient.resources.dll": {
-            "locale": "zh-Hans"
+            "locale": "zh-Hans",
+            "localPath": "zh-Hans/Microsoft.Data.SqlClient.resources.dll"
           },
           "lib/net8.0/zh-Hant/Microsoft.Data.SqlClient.resources.dll": {
-            "locale": "zh-Hant"
+            "locale": "zh-Hant",
+            "localPath": "zh-Hant/Microsoft.Data.SqlClient.resources.dll"
           }
         },
         "runtimeTargets": {
@@ -179,13 +203,15 @@
             "rid": "unix",
             "assetType": "runtime",
             "assemblyVersion": "7.0.0.0",
-            "fileVersion": "7.0.1.26114"
+            "fileVersion": "7.0.1.26114",
+            "localPath": "runtimes/unix/lib/net8.0/Microsoft.Data.SqlClient.dll"
           },
           "runtimes/win/lib/net8.0/Microsoft.Data.SqlClient.dll": {
             "rid": "win",
             "assetType": "runtime",
             "assemblyVersion": "7.0.0.0",
-            "fileVersion": "7.0.1.26114"
+            "fileVersion": "7.0.1.26114",
+            "localPath": "runtimes/win/lib/net8.0/Microsoft.Data.SqlClient.dll"
           }
         }
       },
@@ -196,7 +222,8 @@
         "runtime": {
           "lib/netstandard2.0/Microsoft.Data.SqlClient.Extensions.Abstractions.dll": {
             "assemblyVersion": "1.0.0.0",
-            "fileVersion": "1.0.0.26076"
+            "fileVersion": "1.0.0.26076",
+            "localPath": "Microsoft.Data.SqlClient.Extensions.Abstractions.dll"
           }
         }
       },
@@ -204,7 +231,8 @@
         "runtime": {
           "lib/netstandard2.0/Microsoft.Data.SqlClient.Internal.Logging.dll": {
             "assemblyVersion": "1.0.0.0",
-            "fileVersion": "1.0.0.26076"
+            "fileVersion": "1.0.0.26076",
+            "localPath": "Microsoft.Data.SqlClient.Internal.Logging.dll"
           }
         }
       },
@@ -213,17 +241,20 @@
           "runtimes/win-arm64/native/Microsoft.Data.SqlClient.SNI.dll": {
             "rid": "win-arm64",
             "assetType": "native",
-            "fileVersion": "6.2.0.0"
+            "fileVersion": "6.2.0.0",
+            "localPath": "runtimes/win-arm64/native/Microsoft.Data.SqlClient.SNI.dll"
           },
           "runtimes/win-x64/native/Microsoft.Data.SqlClient.SNI.dll": {
             "rid": "win-x64",
             "assetType": "native",
-            "fileVersion": "6.2.0.0"
+            "fileVersion": "6.2.0.0",
+            "localPath": "runtimes/win-x64/native/Microsoft.Data.SqlClient.SNI.dll"
           },
           "runtimes/win-x86/native/Microsoft.Data.SqlClient.SNI.dll": {
             "rid": "win-x86",
             "assetType": "native",
-            "fileVersion": "6.2.0.0"
+            "fileVersion": "6.2.0.0",
+            "localPath": "runtimes/win-x86/native/Microsoft.Data.SqlClient.SNI.dll"
           }
         }
       },
@@ -234,7 +265,8 @@
         "runtime": {
           "lib/net8.0/Microsoft.Extensions.Caching.Abstractions.dll": {
             "assemblyVersion": "8.0.0.0",
-            "fileVersion": "8.0.23.53103"
+            "fileVersion": "8.0.23.53103",
+            "localPath": "Microsoft.Extensions.Caching.Abstractions.dll"
           }
         }
       },
@@ -249,7 +281,8 @@
         "runtime": {
           "lib/net8.0/Microsoft.Extensions.Caching.Memory.dll": {
             "assemblyVersion": "8.0.0.0",
-            "fileVersion": "8.0.1024.46610"
+            "fileVersion": "8.0.1024.46610",
+            "localPath": "Microsoft.Extensions.Caching.Memory.dll"
           }
         }
       },
@@ -260,7 +293,8 @@
         "runtime": {
           "lib/net8.0/Microsoft.Extensions.DependencyInjection.dll": {
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.826.23019"
+            "fileVersion": "10.0.826.23019",
+            "localPath": "Microsoft.Extensions.DependencyInjection.dll"
           }
         }
       },
@@ -268,7 +302,8 @@
         "runtime": {
           "lib/net8.0/Microsoft.Extensions.DependencyInjection.Abstractions.dll": {
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.826.23019"
+            "fileVersion": "10.0.826.23019",
+            "localPath": "Microsoft.Extensions.DependencyInjection.Abstractions.dll"
           }
         }
       },
@@ -281,7 +316,8 @@
         "runtime": {
           "lib/net8.0/Microsoft.Extensions.Logging.dll": {
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.826.23019"
+            "fileVersion": "10.0.826.23019",
+            "localPath": "Microsoft.Extensions.Logging.dll"
           }
         }
       },
@@ -293,7 +329,8 @@
         "runtime": {
           "lib/net8.0/Microsoft.Extensions.Logging.Abstractions.dll": {
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.826.23019"
+            "fileVersion": "10.0.826.23019",
+            "localPath": "Microsoft.Extensions.Logging.Abstractions.dll"
           }
         }
       },
@@ -305,7 +342,8 @@
         "runtime": {
           "lib/net8.0/Microsoft.Extensions.Options.dll": {
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.826.23019"
+            "fileVersion": "10.0.826.23019",
+            "localPath": "Microsoft.Extensions.Options.dll"
           }
         }
       },
@@ -313,7 +351,8 @@
         "runtime": {
           "lib/net8.0/Microsoft.Extensions.Primitives.dll": {
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.826.23019"
+            "fileVersion": "10.0.826.23019",
+            "localPath": "Microsoft.Extensions.Primitives.dll"
           }
         }
       },
@@ -321,7 +360,8 @@
         "runtime": {
           "lib/net8.0/Microsoft.IdentityModel.Abstractions.dll": {
             "assemblyVersion": "8.16.0.0",
-            "fileVersion": "8.16.0.26043"
+            "fileVersion": "8.16.0.26043",
+            "localPath": "Microsoft.IdentityModel.Abstractions.dll"
           }
         }
       },
@@ -332,7 +372,8 @@
         "runtime": {
           "lib/net8.0/Microsoft.IdentityModel.JsonWebTokens.dll": {
             "assemblyVersion": "8.16.0.0",
-            "fileVersion": "8.16.0.26043"
+            "fileVersion": "8.16.0.26043",
+            "localPath": "Microsoft.IdentityModel.JsonWebTokens.dll"
           }
         }
       },
@@ -343,7 +384,8 @@
         "runtime": {
           "lib/net8.0/Microsoft.IdentityModel.Logging.dll": {
             "assemblyVersion": "8.16.0.0",
-            "fileVersion": "8.16.0.26043"
+            "fileVersion": "8.16.0.26043",
+            "localPath": "Microsoft.IdentityModel.Logging.dll"
           }
         }
       },
@@ -354,7 +396,8 @@
         "runtime": {
           "lib/net8.0/Microsoft.IdentityModel.Protocols.dll": {
             "assemblyVersion": "8.16.0.0",
-            "fileVersion": "8.16.0.26043"
+            "fileVersion": "8.16.0.26043",
+            "localPath": "Microsoft.IdentityModel.Protocols.dll"
           }
         }
       },
@@ -366,7 +409,8 @@
         "runtime": {
           "lib/net8.0/Microsoft.IdentityModel.Protocols.OpenIdConnect.dll": {
             "assemblyVersion": "8.16.0.0",
-            "fileVersion": "8.16.0.26043"
+            "fileVersion": "8.16.0.26043",
+            "localPath": "Microsoft.IdentityModel.Protocols.OpenIdConnect.dll"
           }
         }
       },
@@ -378,7 +422,8 @@
         "runtime": {
           "lib/net8.0/Microsoft.IdentityModel.Tokens.dll": {
             "assemblyVersion": "8.16.0.0",
-            "fileVersion": "8.16.0.26043"
+            "fileVersion": "8.16.0.26043",
+            "localPath": "Microsoft.IdentityModel.Tokens.dll"
           }
         }
       },
@@ -386,7 +431,8 @@
         "runtime": {
           "lib/netstandard2.0/Microsoft.NET.StringTools.dll": {
             "assemblyVersion": "1.0.0.0",
-            "fileVersion": "18.6.3.22110"
+            "fileVersion": "18.6.3.22110",
+            "localPath": "Microsoft.NET.StringTools.dll"
           }
         }
       },
@@ -394,7 +440,8 @@
         "runtime": {
           "lib/netstandard2.0/Microsoft.SqlServer.Server.dll": {
             "assemblyVersion": "1.0.0.0",
-            "fileVersion": "1.0.0.0"
+            "fileVersion": "1.0.0.0",
+            "localPath": "Microsoft.SqlServer.Server.dll"
           }
         }
       },
@@ -402,7 +449,8 @@
         "runtime": {
           "lib/net6.0/Newtonsoft.Json.dll": {
             "assemblyVersion": "13.0.0.0",
-            "fileVersion": "13.0.4.30916"
+            "fileVersion": "13.0.4.30916",
+            "localPath": "Newtonsoft.Json.dll"
           }
         }
       },
@@ -414,39 +462,48 @@
         "runtime": {
           "lib/net8.0/PdfSharp.BarCodes.dll": {
             "assemblyVersion": "6.2.4.0",
-            "fileVersion": "6.2.4.7675"
+            "fileVersion": "6.2.4.7675",
+            "localPath": "PdfSharp.BarCodes.dll"
           },
           "lib/net8.0/PdfSharp.Charting.dll": {
             "assemblyVersion": "6.2.4.0",
-            "fileVersion": "6.2.4.7675"
+            "fileVersion": "6.2.4.7675",
+            "localPath": "PdfSharp.Charting.dll"
           },
           "lib/net8.0/PdfSharp.Cryptography.dll": {
             "assemblyVersion": "6.2.4.0",
-            "fileVersion": "6.2.4.7675"
+            "fileVersion": "6.2.4.7675",
+            "localPath": "PdfSharp.Cryptography.dll"
           },
           "lib/net8.0/PdfSharp.Quality.dll": {
             "assemblyVersion": "6.2.4.0",
-            "fileVersion": "6.2.4.7675"
+            "fileVersion": "6.2.4.7675",
+            "localPath": "PdfSharp.Quality.dll"
           },
           "lib/net8.0/PdfSharp.Shared.dll": {
             "assemblyVersion": "6.2.4.0",
-            "fileVersion": "6.2.4.7675"
+            "fileVersion": "6.2.4.7675",
+            "localPath": "PdfSharp.Shared.dll"
           },
           "lib/net8.0/PdfSharp.Snippets.dll": {
             "assemblyVersion": "6.2.4.0",
-            "fileVersion": "6.2.4.7675"
+            "fileVersion": "6.2.4.7675",
+            "localPath": "PdfSharp.Snippets.dll"
           },
           "lib/net8.0/PdfSharp.System.dll": {
             "assemblyVersion": "6.2.4.0",
-            "fileVersion": "6.2.4.7675"
+            "fileVersion": "6.2.4.7675",
+            "localPath": "PdfSharp.System.dll"
           },
           "lib/net8.0/PdfSharp.WPFonts.dll": {
             "assemblyVersion": "6.2.4.0",
-            "fileVersion": "6.2.4.7675"
+            "fileVersion": "6.2.4.7675",
+            "localPath": "PdfSharp.WPFonts.dll"
           },
           "lib/net8.0/PdfSharp.dll": {
             "assemblyVersion": "6.2.4.0",
-            "fileVersion": "6.2.4.7675"
+            "fileVersion": "6.2.4.7675",
+            "localPath": "PdfSharp.dll"
           }
         }
       },
@@ -454,7 +511,8 @@
         "runtime": {
           "lib/net8.0/RBush.dll": {
             "assemblyVersion": "4.0.0.0",
-            "fileVersion": "4.0.0.0"
+            "fileVersion": "4.0.0.0",
+            "localPath": "RBush.dll"
           }
         }
       },
@@ -463,7 +521,8 @@
           "runtimes/debian.8-x64/native/System.Security.Cryptography.Native.OpenSsl.so": {
             "rid": "debian.8-x64",
             "assetType": "native",
-            "fileVersion": "0.0.0.0"
+            "fileVersion": "0.0.0.0",
+            "localPath": "runtimes/debian.8-x64/native/System.Security.Cryptography.Native.OpenSsl.so"
           }
         }
       },
@@ -472,7 +531,8 @@
           "runtimes/fedora.23-x64/native/System.Security.Cryptography.Native.OpenSsl.so": {
             "rid": "fedora.23-x64",
             "assetType": "native",
-            "fileVersion": "0.0.0.0"
+            "fileVersion": "0.0.0.0",
+            "localPath": "runtimes/fedora.23-x64/native/System.Security.Cryptography.Native.OpenSsl.so"
           }
         }
       },
@@ -481,7 +541,8 @@
           "runtimes/fedora.24-x64/native/System.Security.Cryptography.Native.OpenSsl.so": {
             "rid": "fedora.24-x64",
             "assetType": "native",
-            "fileVersion": "0.0.0.0"
+            "fileVersion": "0.0.0.0",
+            "localPath": "runtimes/fedora.24-x64/native/System.Security.Cryptography.Native.OpenSsl.so"
           }
         }
       },
@@ -509,7 +570,8 @@
           "runtimes/opensuse.13.2-x64/native/System.Security.Cryptography.Native.OpenSsl.so": {
             "rid": "opensuse.13.2-x64",
             "assetType": "native",
-            "fileVersion": "0.0.0.0"
+            "fileVersion": "0.0.0.0",
+            "localPath": "runtimes/opensuse.13.2-x64/native/System.Security.Cryptography.Native.OpenSsl.so"
           }
         }
       },
@@ -518,7 +580,8 @@
           "runtimes/opensuse.42.1-x64/native/System.Security.Cryptography.Native.OpenSsl.so": {
             "rid": "opensuse.42.1-x64",
             "assetType": "native",
-            "fileVersion": "0.0.0.0"
+            "fileVersion": "0.0.0.0",
+            "localPath": "runtimes/opensuse.42.1-x64/native/System.Security.Cryptography.Native.OpenSsl.so"
           }
         }
       },
@@ -527,7 +590,8 @@
           "runtimes/osx.10.10-x64/native/System.Security.Cryptography.Native.Apple.dylib": {
             "rid": "osx.10.10-x64",
             "assetType": "native",
-            "fileVersion": "0.0.0.0"
+            "fileVersion": "0.0.0.0",
+            "localPath": "runtimes/osx.10.10-x64/native/System.Security.Cryptography.Native.Apple.dylib"
           }
         }
       },
@@ -536,7 +600,8 @@
           "runtimes/osx.10.10-x64/native/System.Security.Cryptography.Native.OpenSsl.dylib": {
             "rid": "osx.10.10-x64",
             "assetType": "native",
-            "fileVersion": "0.0.0.0"
+            "fileVersion": "0.0.0.0",
+            "localPath": "runtimes/osx.10.10-x64/native/System.Security.Cryptography.Native.OpenSsl.dylib"
           }
         }
       },
@@ -545,7 +610,8 @@
           "runtimes/rhel.7-x64/native/System.Security.Cryptography.Native.OpenSsl.so": {
             "rid": "rhel.7-x64",
             "assetType": "native",
-            "fileVersion": "0.0.0.0"
+            "fileVersion": "0.0.0.0",
+            "localPath": "runtimes/rhel.7-x64/native/System.Security.Cryptography.Native.OpenSsl.so"
           }
         }
       },
@@ -554,7 +620,8 @@
           "runtimes/ubuntu.14.04-x64/native/System.Security.Cryptography.Native.OpenSsl.so": {
             "rid": "ubuntu.14.04-x64",
             "assetType": "native",
-            "fileVersion": "0.0.0.0"
+            "fileVersion": "0.0.0.0",
+            "localPath": "runtimes/ubuntu.14.04-x64/native/System.Security.Cryptography.Native.OpenSsl.so"
           }
         }
       },
@@ -563,7 +630,8 @@
           "runtimes/ubuntu.16.04-x64/native/System.Security.Cryptography.Native.OpenSsl.so": {
             "rid": "ubuntu.16.04-x64",
             "assetType": "native",
-            "fileVersion": "0.0.0.0"
+            "fileVersion": "0.0.0.0",
+            "localPath": "runtimes/ubuntu.16.04-x64/native/System.Security.Cryptography.Native.OpenSsl.so"
           }
         }
       },
@@ -572,7 +640,8 @@
           "runtimes/ubuntu.16.10-x64/native/System.Security.Cryptography.Native.OpenSsl.so": {
             "rid": "ubuntu.16.10-x64",
             "assetType": "native",
-            "fileVersion": "0.0.0.0"
+            "fileVersion": "0.0.0.0",
+            "localPath": "runtimes/ubuntu.16.10-x64/native/System.Security.Cryptography.Native.OpenSsl.so"
           }
         }
       },
@@ -580,7 +649,8 @@
         "runtime": {
           "lib/netcoreapp3.1/SixLabors.Fonts.dll": {
             "assemblyVersion": "1.0.0.0",
-            "fileVersion": "1.0.0.0"
+            "fileVersion": "1.0.0.0",
+            "localPath": "SixLabors.Fonts.dll"
           }
         }
       },
@@ -591,7 +661,8 @@
         "runtime": {
           "lib/netstandard1.3/System.Collections.Concurrent.dll": {
             "assemblyVersion": "4.0.13.0",
-            "fileVersion": "4.6.24705.1"
+            "fileVersion": "4.6.24705.1",
+            "localPath": "System.Collections.Concurrent.dll"
           }
         }
       },
@@ -599,7 +670,8 @@
         "runtime": {
           "lib/net8.0/System.Collections.Immutable.dll": {
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.826.23019"
+            "fileVersion": "10.0.826.23019",
+            "localPath": "System.Collections.Immutable.dll"
           }
         }
       },
@@ -607,7 +679,8 @@
         "runtime": {
           "lib/netstandard2.1/System.ComponentModel.Annotations.dll": {
             "assemblyVersion": "5.0.0.0",
-            "fileVersion": "5.0.20.51904"
+            "fileVersion": "5.0.20.51904",
+            "localPath": "System.ComponentModel.Annotations.dll"
           }
         }
       },
@@ -619,7 +692,8 @@
         "runtime": {
           "lib/net8.0/System.Configuration.ConfigurationManager.dll": {
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.826.23019"
+            "fileVersion": "10.0.826.23019",
+            "localPath": "System.Configuration.ConfigurationManager.dll"
           }
         }
       },
@@ -627,7 +701,8 @@
         "runtime": {
           "lib/netstandard2.0/System.Data.DataSetExtensions.dll": {
             "assemblyVersion": "4.0.0.0",
-            "fileVersion": "4.6.26515.6"
+            "fileVersion": "4.6.26515.6",
+            "localPath": "System.Data.DataSetExtensions.dll"
           }
         }
       },
@@ -635,7 +710,8 @@
         "runtime": {
           "lib/net8.0/System.Diagnostics.DiagnosticSource.dll": {
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.826.23019"
+            "fileVersion": "10.0.826.23019",
+            "localPath": "System.Diagnostics.DiagnosticSource.dll"
           }
         }
       },
@@ -643,7 +719,8 @@
         "runtime": {
           "lib/net8.0/System.Diagnostics.EventLog.dll": {
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.826.23019"
+            "fileVersion": "10.0.826.23019",
+            "localPath": "System.Diagnostics.EventLog.dll"
           }
         },
         "runtimeTargets": {
@@ -651,13 +728,15 @@
             "rid": "win",
             "assetType": "runtime",
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "0.0.0.0"
+            "fileVersion": "0.0.0.0",
+            "localPath": "runtimes/win/lib/net8.0/System.Diagnostics.EventLog.Messages.dll"
           },
           "runtimes/win/lib/net8.0/System.Diagnostics.EventLog.dll": {
             "rid": "win",
             "assetType": "runtime",
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.826.23019"
+            "fileVersion": "10.0.826.23019",
+            "localPath": "runtimes/win/lib/net8.0/System.Diagnostics.EventLog.dll"
           }
         }
       },
@@ -665,7 +744,8 @@
         "runtime": {
           "lib/net8.0/System.Formats.Asn1.dll": {
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.826.23019"
+            "fileVersion": "10.0.826.23019",
+            "localPath": "System.Formats.Asn1.dll"
           }
         }
       },
@@ -676,7 +756,8 @@
         "runtime": {
           "lib/net8.0/System.Formats.Nrbf.dll": {
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.826.23019"
+            "fileVersion": "10.0.826.23019",
+            "localPath": "System.Formats.Nrbf.dll"
           }
         }
       },
@@ -686,13 +767,15 @@
             "rid": "unix",
             "assetType": "runtime",
             "assemblyVersion": "4.0.2.0",
-            "fileVersion": "4.6.24705.1"
+            "fileVersion": "4.6.24705.1",
+            "localPath": "runtimes/unix/lib/netstandard1.3/System.Globalization.Extensions.dll"
           },
           "runtimes/win/lib/netstandard1.3/System.Globalization.Extensions.dll": {
             "rid": "win",
             "assetType": "runtime",
             "assemblyVersion": "4.0.2.0",
-            "fileVersion": "4.6.24705.1"
+            "fileVersion": "4.6.24705.1",
+            "localPath": "runtimes/win/lib/netstandard1.3/System.Globalization.Extensions.dll"
           }
         }
       },
@@ -704,7 +787,8 @@
         "runtime": {
           "lib/net8.0/System.IdentityModel.Tokens.Jwt.dll": {
             "assemblyVersion": "8.16.0.0",
-            "fileVersion": "8.16.0.26043"
+            "fileVersion": "8.16.0.26043",
+            "localPath": "System.IdentityModel.Tokens.Jwt.dll"
           }
         }
       },
@@ -712,7 +796,8 @@
         "runtime": {
           "lib/netstandard1.3/System.IO.FileSystem.Primitives.dll": {
             "assemblyVersion": "4.0.2.0",
-            "fileVersion": "4.6.24705.1"
+            "fileVersion": "4.6.24705.1",
+            "localPath": "System.IO.FileSystem.Primitives.dll"
           }
         }
       },
@@ -720,7 +805,8 @@
         "runtime": {
           "lib/net8.0/System.IO.Packaging.dll": {
             "assemblyVersion": "8.0.0.0",
-            "fileVersion": "8.0.1024.46610"
+            "fileVersion": "8.0.1024.46610",
+            "localPath": "System.IO.Packaging.dll"
           }
         }
       },
@@ -728,7 +814,8 @@
         "runtime": {
           "lib/net8.0/System.IO.Pipelines.dll": {
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.826.23019"
+            "fileVersion": "10.0.826.23019",
+            "localPath": "System.IO.Pipelines.dll"
           }
         }
       },
@@ -736,7 +823,8 @@
         "runtime": {
           "lib/netstandard1.6/System.Linq.dll": {
             "assemblyVersion": "4.1.1.0",
-            "fileVersion": "4.6.24705.1"
+            "fileVersion": "4.6.24705.1",
+            "localPath": "System.Linq.dll"
           }
         }
       },
@@ -757,13 +845,15 @@
             "rid": "unix",
             "assetType": "runtime",
             "assemblyVersion": "4.1.1.3",
-            "fileVersion": "4.6.26907.1"
+            "fileVersion": "4.6.26907.1",
+            "localPath": "runtimes/unix/lib/netstandard1.6/System.Net.Http.dll"
           },
           "runtimes/win/lib/netstandard1.3/System.Net.Http.dll": {
             "rid": "win",
             "assetType": "runtime",
             "assemblyVersion": "4.1.1.3",
-            "fileVersion": "4.6.26907.1"
+            "fileVersion": "4.6.26907.1",
+            "localPath": "runtimes/win/lib/netstandard1.3/System.Net.Http.dll"
           }
         }
       },
@@ -774,7 +864,8 @@
         "runtime": {
           "lib/net8.0/System.Reflection.Metadata.dll": {
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.826.23019"
+            "fileVersion": "10.0.826.23019",
+            "localPath": "System.Reflection.Metadata.dll"
           }
         }
       },
@@ -785,7 +876,8 @@
         "runtime": {
           "lib/net8.0/System.Resources.Extensions.dll": {
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.826.23019"
+            "fileVersion": "10.0.826.23019",
+            "localPath": "System.Resources.Extensions.dll"
           }
         }
       },
@@ -793,7 +885,8 @@
         "runtime": {
           "lib/netstandard1.3/System.Runtime.Numerics.dll": {
             "assemblyVersion": "4.0.2.0",
-            "fileVersion": "4.6.24705.1"
+            "fileVersion": "4.6.24705.1",
+            "localPath": "System.Runtime.Numerics.dll"
           }
         }
       },
@@ -810,19 +903,22 @@
             "rid": "osx",
             "assetType": "runtime",
             "assemblyVersion": "4.2.1.0",
-            "fileVersion": "4.6.24705.1"
+            "fileVersion": "4.6.24705.1",
+            "localPath": "runtimes/osx/lib/netstandard1.6/System.Security.Cryptography.Algorithms.dll"
           },
           "runtimes/unix/lib/netstandard1.6/System.Security.Cryptography.Algorithms.dll": {
             "rid": "unix",
             "assetType": "runtime",
             "assemblyVersion": "4.2.1.0",
-            "fileVersion": "4.6.24705.1"
+            "fileVersion": "4.6.24705.1",
+            "localPath": "runtimes/unix/lib/netstandard1.6/System.Security.Cryptography.Algorithms.dll"
           },
           "runtimes/win/lib/netstandard1.6/System.Security.Cryptography.Algorithms.dll": {
             "rid": "win",
             "assetType": "runtime",
             "assemblyVersion": "4.2.1.0",
-            "fileVersion": "4.6.24705.1"
+            "fileVersion": "4.6.24705.1",
+            "localPath": "runtimes/win/lib/netstandard1.6/System.Security.Cryptography.Algorithms.dll"
           }
         }
       },
@@ -837,13 +933,15 @@
             "rid": "unix",
             "assetType": "runtime",
             "assemblyVersion": "4.2.1.0",
-            "fileVersion": "4.6.24705.1"
+            "fileVersion": "4.6.24705.1",
+            "localPath": "runtimes/unix/lib/netstandard1.6/System.Security.Cryptography.Cng.dll"
           },
           "runtimes/win/lib/netstandard1.6/System.Security.Cryptography.Cng.dll": {
             "rid": "win",
             "assetType": "runtime",
             "assemblyVersion": "4.2.1.0",
-            "fileVersion": "4.6.24705.1"
+            "fileVersion": "4.6.24705.1",
+            "localPath": "runtimes/win/lib/netstandard1.6/System.Security.Cryptography.Cng.dll"
           }
         }
       },
@@ -859,13 +957,15 @@
             "rid": "unix",
             "assetType": "runtime",
             "assemblyVersion": "4.0.1.0",
-            "fileVersion": "4.6.24705.1"
+            "fileVersion": "4.6.24705.1",
+            "localPath": "runtimes/unix/lib/netstandard1.3/System.Security.Cryptography.Csp.dll"
           },
           "runtimes/win/lib/netstandard1.3/System.Security.Cryptography.Csp.dll": {
             "rid": "win",
             "assetType": "runtime",
             "assemblyVersion": "4.0.1.0",
-            "fileVersion": "4.6.24705.1"
+            "fileVersion": "4.6.24705.1",
+            "localPath": "runtimes/win/lib/netstandard1.3/System.Security.Cryptography.Csp.dll"
           }
         }
       },
@@ -881,13 +981,15 @@
             "rid": "unix",
             "assetType": "runtime",
             "assemblyVersion": "4.0.1.0",
-            "fileVersion": "4.6.24705.1"
+            "fileVersion": "4.6.24705.1",
+            "localPath": "runtimes/unix/lib/netstandard1.3/System.Security.Cryptography.Encoding.dll"
           },
           "runtimes/win/lib/netstandard1.3/System.Security.Cryptography.Encoding.dll": {
             "rid": "win",
             "assetType": "runtime",
             "assemblyVersion": "4.0.1.0",
-            "fileVersion": "4.6.24705.1"
+            "fileVersion": "4.6.24705.1",
+            "localPath": "runtimes/win/lib/netstandard1.3/System.Security.Cryptography.Encoding.dll"
           }
         }
       },
@@ -902,7 +1004,8 @@
         "runtime": {
           "lib/netstandard1.6/System.Security.Cryptography.OpenSsl.dll": {
             "assemblyVersion": "4.0.0.0",
-            "fileVersion": "1.0.24212.1"
+            "fileVersion": "1.0.24212.1",
+            "localPath": "System.Security.Cryptography.OpenSsl.dll"
           }
         },
         "runtimeTargets": {
@@ -910,7 +1013,8 @@
             "rid": "unix",
             "assetType": "runtime",
             "assemblyVersion": "4.0.1.0",
-            "fileVersion": "4.6.24705.1"
+            "fileVersion": "4.6.24705.1",
+            "localPath": "runtimes/unix/lib/netstandard1.6/System.Security.Cryptography.OpenSsl.dll"
           }
         }
       },
@@ -922,7 +1026,8 @@
         "runtime": {
           "lib/net8.0/System.Security.Cryptography.Pkcs.dll": {
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.826.23019"
+            "fileVersion": "10.0.826.23019",
+            "localPath": "System.Security.Cryptography.Pkcs.dll"
           }
         },
         "runtimeTargets": {
@@ -930,7 +1035,8 @@
             "rid": "win",
             "assetType": "runtime",
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.826.23019"
+            "fileVersion": "10.0.826.23019",
+            "localPath": "runtimes/win/lib/net8.0/System.Security.Cryptography.Pkcs.dll"
           }
         }
       },
@@ -941,7 +1047,8 @@
         "runtime": {
           "lib/netstandard1.3/System.Security.Cryptography.Primitives.dll": {
             "assemblyVersion": "4.0.1.0",
-            "fileVersion": "4.6.24705.1"
+            "fileVersion": "4.6.24705.1",
+            "localPath": "System.Security.Cryptography.Primitives.dll"
           }
         }
       },
@@ -949,7 +1056,8 @@
         "runtime": {
           "lib/net8.0/System.Security.Cryptography.ProtectedData.dll": {
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.1226.42308"
+            "fileVersion": "10.0.1226.42308",
+            "localPath": "System.Security.Cryptography.ProtectedData.dll"
           }
         }
       },
@@ -971,13 +1079,15 @@
             "rid": "unix",
             "assetType": "runtime",
             "assemblyVersion": "4.1.1.0",
-            "fileVersion": "4.6.24705.1"
+            "fileVersion": "4.6.24705.1",
+            "localPath": "runtimes/unix/lib/netstandard1.6/System.Security.Cryptography.X509Certificates.dll"
           },
           "runtimes/win/lib/netstandard1.6/System.Security.Cryptography.X509Certificates.dll": {
             "rid": "win",
             "assetType": "runtime",
             "assemblyVersion": "4.1.1.0",
-            "fileVersion": "4.6.24705.1"
+            "fileVersion": "4.6.24705.1",
+            "localPath": "runtimes/win/lib/netstandard1.6/System.Security.Cryptography.X509Certificates.dll"
           }
         }
       },
@@ -985,7 +1095,8 @@
         "runtime": {
           "lib/net8.0/System.Text.Encodings.Web.dll": {
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.826.23019"
+            "fileVersion": "10.0.826.23019",
+            "localPath": "System.Text.Encodings.Web.dll"
           }
         },
         "runtimeTargets": {
@@ -993,7 +1104,8 @@
             "rid": "browser",
             "assetType": "runtime",
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.826.23019"
+            "fileVersion": "10.0.826.23019",
+            "localPath": "runtimes/browser/lib/net8.0/System.Text.Encodings.Web.dll"
           }
         }
       },
@@ -1005,7 +1117,8 @@
         "runtime": {
           "lib/net8.0/System.Text.Json.dll": {
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.826.23019"
+            "fileVersion": "10.0.826.23019",
+            "localPath": "System.Text.Json.dll"
           }
         }
       },
@@ -1013,7 +1126,8 @@
         "runtime": {
           "lib/netstandard1.3/System.Threading.dll": {
             "assemblyVersion": "4.0.12.0",
-            "fileVersion": "4.6.24705.1"
+            "fileVersion": "4.6.24705.1",
+            "localPath": "System.Threading.dll"
           }
         }
       }

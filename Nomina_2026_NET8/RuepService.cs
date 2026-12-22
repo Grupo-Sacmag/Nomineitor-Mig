@@ -19,18 +19,15 @@ namespace Nomina_2026_NET8
 
         public RuepService(string rutaDat)
         {
-            _ruta = rutaDat ?? throw new ArgumentNullException(nameof(rutaDat));
+            _ruta = Path.GetFullPath(rutaDat ?? throw new ArgumentNullException(nameof(rutaDat)));
 
-            // Cargar los datos V9 sin guardarlos.
-            Cargar();
+            // Obtener una única versión del documento.
+            _jsonAlAbrir = RuepArchivo.Leer(_ruta);
 
-            // Conservar el JSON original completo.
-            _jsonAlAbrir = CryptoService.LoadEncrypted<JObject>(_ruta) ?? throw new InvalidDataException("No fue posible respaldar el estado original del RUEP.");
+            // Construir los modelos desde ese mismo documento.
+            Cargar(_jsonAlAbrir);
 
-            // Conservar el estado original del modelo de empresa.
             _empresaAlAbrir = JObject.FromObject(DatosEmpresa);
-
-            // Conservar una copia independiente de cada empleado.
             _empleadosAlAbrir = _empleados.ToDictionary(e => e.Id, e => JsonConvert.DeserializeObject<EmpleadoCompleto>(JsonConvert.SerializeObject(e)));
         }
 
@@ -288,12 +285,29 @@ namespace Nomina_2026_NET8
             throw new InvalidOperationException($"Empleado {id}: se detectó un cambio laboral que requiere un procedimiento específico. No se modificó historial_laboral.");
         }
 
-        private static string NormalizarIdentificador(string valor)
+        internal static string NormalizarIdentificador(string valor)
         {
             string resultado = new string((valor ?? "").Where(c => !char.IsWhiteSpace(c)).ToArray()).ToUpperInvariant();
 
-            // Un dato pendiente no identifica a un empleado.
-            return resultado == "-" ? "" : resultado;
+            if (resultado == "-" || resultado == "N/A" || resultado == "NULL" || resultado.Trim('0').Length == 0)
+            {
+                return "";
+            }
+
+            return resultado;
+        }
+
+        internal static string NormalizarRFCIdentificador(string valor)
+        {
+            string rfc = NormalizarIdentificador(valor);
+
+            // Los RFC genéricos no identifican individualmente a una persona.
+            if (rfc == "XAXX010101000" || rfc == "XEXX010101000")
+            {
+                return "";
+            }
+
+            return rfc;
         }
 
         internal static List<string> BuscarDuplicadosIdentidad(IEnumerable<EmpleadoCompleto> empleados, EmpleadoCompleto actual, EmpleadoCompleto anterior = null)
@@ -305,13 +319,15 @@ namespace Nomina_2026_NET8
 
             void Revisar(string campo, string valorActual, string valorAnterior, Func<EmpleadoCompleto, string> selector)
             {
-                string valor = NormalizarIdentificador(valorActual);
+                Func<string, string> normalizar = campo == "RFC" ? NormalizarRFCIdentificador : NormalizarIdentificador;
+                
+                string valor = normalizar(valorActual);
 
                 if (string.IsNullOrWhiteSpace(valor))
                     return;
 
-                // No bloquear duplicidades históricas sin cambios.
-                if (anterior != null && valor == NormalizarIdentificador(valorAnterior))
+                // Conservar duplicidades históricas sin cambios.
+                if (anterior != null && valor == normalizar(valorAnterior))
                 {
                     return;
                 }
@@ -323,13 +339,10 @@ namespace Nomina_2026_NET8
                         continue;
                     }
 
-                    if (NormalizarIdentificador(selector(empleado)) != valor)
-                    {
+                    if (normalizar(selector(empleado)) != valor)
                         continue;
-                    }
 
                     string nombre = $"{empleado.ApellidoP} " + $"{empleado.ApellidoM} " + $"{empleado.Nombre}";
-
                     conflictos.Add($"{campo} '{valorActual}' ya registrado " + $"en el empleado No. {empleado.Id}: " + nombre.Trim());
                 }
             }
@@ -397,6 +410,16 @@ namespace Nomina_2026_NET8
 
             // Convertir al JSON que se insertará en RUEP V9.
             JObject registro = JObject.FromObject(nuevo);
+
+            // El historial laboral es la fuente de verdad.
+            registro.Remove("es_reingreso");
+            registro.Remove("fecha_reingreso_alta");
+            registro.Remove("fecha_reingreso_baja");
+            registro.Remove("respeta_antiguedad");
+            registro.Remove("estatus_laboral");
+
+            // Evitar duplicar la configuración de empresa.
+            registro.Remove("riesgo_imss");
 
             // Verificar nombres y estructuras definitivos.
             if ((int?)registro["idEmpleado"] != empleado.Id || registro["ingresos"] is not JObject || registro["ingresos"]?["integrado"] == null || registro["cfdi"] is not JObject ||
@@ -532,7 +555,7 @@ namespace Nomina_2026_NET8
             }
 
             // Comprobar que otro servicio no haya cambiado el archivo desde que abrimos esta sesión.
-            JObject discoActual = CryptoService.LoadEncrypted<JObject>(_ruta);
+            JObject discoActual = RuepArchivo.Leer(_ruta); ;
 
             if (!JToken.DeepEquals(discoActual, _jsonAlAbrir))
                 throw new InvalidOperationException("RUEP.dat fue modificado desde otra sesión. Cierra y vuelve a abrir la empresa antes de guardar.");
@@ -638,42 +661,16 @@ namespace Nomina_2026_NET8
             // =============================================
             // GUARDADO CON RESPALDO
             // =============================================
+            // Preparar las nuevas referencias antes de guardar.
+            var nuevosEmpleadosAlAbrir = _empleados.ToDictionary(e => e.Id, e => JsonConvert.DeserializeObject<EmpleadoCompleto>(JsonConvert.SerializeObject(e)));
+            
+            JObject documentoGuardado = RuepArchivo.Guardar(_ruta, _jsonAlAbrir, documentoNuevo);
 
-            string carpeta = Path.GetDirectoryName(Path.GetFullPath(_ruta))!;
-            string carpetaRespaldos = Path.Combine(carpeta, "Respaldos_RUEP");
-
-            Directory.CreateDirectory(carpetaRespaldos);
-
-            string identificador = Guid.NewGuid().ToString("N");
-            string respaldo = Path.Combine(carpetaRespaldos, $"RUEP_{DateTime.Now:yyyyMMdd_HHmmss_fff}_{identificador}.dat");
-            string temporal = Path.Combine(carpeta, $".RUEP_{identificador}.tmp");
-
-            try
-            {
-                // Primero escribir en un archivo temporal.
-                CryptoService.SaveEncrypted(temporal, documentoNuevo, indented: true);
-
-                // Comprobar que se puede descifrar
-                // y que conserva los valores.
-                JObject verificado = CryptoService.LoadEncrypted<JObject>(temporal);
-
-                if (!JToken.DeepEquals(verificado, documentoNuevo))
-                    throw new InvalidDataException("El archivo temporal no pasó la validación.");
-
-                // Sustituir conservando respaldo del archivo anterior.
-                File.Replace(temporal, _ruta, respaldo);
-
-                // Actualizar el estado de esta sesión.
-                _jsonAlAbrir = (JObject)documentoNuevo.DeepClone();
-                DatosEmpresa = CryptoService.LoadEncrypted<RuepRoot>(_ruta);
-                _empresaAlAbrir = JObject.FromObject(DatosEmpresa);
-                _empleadosAlAbrir = _empleados.ToDictionary(e => e.Id, e => JsonConvert.DeserializeObject<EmpleadoCompleto>(JsonConvert.SerializeObject(e)));
-            }
-            finally
-            {
-                if (File.Exists(temporal))
-                    File.Delete(temporal);
-            }
+            // Actualizar la sesión desde el documento guardado.
+            _jsonAlAbrir = documentoGuardado;
+            DatosEmpresa = documentoGuardado.ToObject<RuepRoot>();
+            _empresaAlAbrir = JObject.FromObject(DatosEmpresa);
+            _empleadosAlAbrir = nuevosEmpleadosAlAbrir;
         }
 
 
@@ -698,13 +695,12 @@ namespace Nomina_2026_NET8
             }
         }
 
-        private void Cargar()
+        private void Cargar(JObject documento)
         {
-            // ==========================================
-            // CARGA SEGURA DE RUEP V9
-            // ==========================================
+            if (documento == null)
+                throw new ArgumentNullException(nameof(documento));
 
-            var root = CryptoService.LoadEncrypted<RuepRoot>(_ruta);
+            var root = documento.ToObject<RuepRoot>();
 
             ValidarIdentificadores(root);
 

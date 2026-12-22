@@ -430,5 +430,4 @@ C:\Users\desarrollo.conta\Desktop\GITHUB\SACMAG\C#\Nomineitor-Mig\Nomina_2026_NE
 C:\Users\desarrollo.conta\Desktop\GITHUB\SACMAG\C#\Nomineitor-Mig\Nomina_2026_NET8\obj\Debug\net8.0-windows\ref\Nomina_2026_NET8.dll
 C:\Users\desarrollo.conta\Desktop\GITHUB\SACMAG\C#\Nomineitor-Mig\Nomina_2026_NET8\obj\Debug\net8.0-windows\Nomina_2026_NET8.FormAjusteAntiguedad.resources
 C:\Users\desarrollo.conta\Desktop\GITHUB\SACMAG\C#\Nomineitor-Mig\Nomina_2026_NET8\obj\Debug\net8.0-windows\Nomina_2026_NET8.FormConsultaPersonalBD.resources
-C:\Users\desarrollo.conta\Desktop\GITHUB\SACMAG\C#\Nomineitor-Mig\Nomina_2026_NET8\obj\Debug\net8.0-windows\Nomina_2026_NET8.FormDetalleInformacion.resources
 C:\Users\desarrollo.conta\Desktop\GITHUB\SACMAG\C#\Nomineitor-Mig\Nomina_2026_NET8\obj\Debug\net8.0-windows\Nomina_2026_NET8.FormSeleccionFechaLaboral.resources

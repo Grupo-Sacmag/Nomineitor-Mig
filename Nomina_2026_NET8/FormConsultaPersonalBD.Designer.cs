@@ -39,7 +39,6 @@
             colFechaBD = new DataGridViewTextBoxColumn();
             colCorreo = new DataGridViewTextBoxColumn();
             dtpAlta = new DateTimePicker();
-            btnObservaciones = new Button();
             btnPreparar = new Button();
             btnCancelar = new Button();
             ((System.ComponentModel.ISupportInitialize)dgvPersonalBD).BeginInit();
@@ -143,16 +142,6 @@
             dtpAlta.TabIndex = 1;
             dtpAlta.ValueChanged += dtpAlta_ValueChanged;
             // 
-            // btnObservaciones
-            // 
-            btnObservaciones.Location = new Point(12, 396);
-            btnObservaciones.Name = "btnObservaciones";
-            btnObservaciones.Size = new Size(75, 23);
-            btnObservaciones.TabIndex = 2;
-            btnObservaciones.Text = "Ver observaciones";
-            btnObservaciones.UseVisualStyleBackColor = true;
-            btnObservaciones.Click += btnObservaciones_Click;
-            // 
             // btnPreparar
             // 
             btnPreparar.Location = new Point(644, 396);
@@ -179,7 +168,6 @@
             ClientSize = new Size(884, 431);
             Controls.Add(btnCancelar);
             Controls.Add(btnPreparar);
-            Controls.Add(btnObservaciones);
             Controls.Add(dtpAlta);
             Controls.Add(dgvPersonalBD);
             Controls.Add(lblAviso);
@@ -204,7 +192,6 @@
         private Label lblAviso;
         private DataGridView dgvPersonalBD;
         private DateTimePicker dtpAlta;
-        private Button btnObservaciones;
         private Button btnPreparar;
         private Button btnCancelar;
         private DataGridViewTextBoxColumn colID;

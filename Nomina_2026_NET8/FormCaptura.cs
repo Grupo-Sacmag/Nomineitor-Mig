@@ -1998,16 +1998,19 @@ namespace NOMINA_2025
 
             if (!esEspecial)
             {
-                var sinSalario = fuente.Where(emp => emp.SalarioDiario == 0m && string.IsNullOrWhiteSpace(emp.FechaBaja)).ToList();
+                int sinSalario = fuente.Count(emp => emp.SalarioDiario <= 0m);
 
-                if (sinSalario.Count > 0)
-                    MessageBox.Show($"Los siguientes empleados no tienen salario y " + $"no serán incluidos:\n\n• " + string.Join("\n• ", sinSalario.Select(e => $"{e.ApellidoP} {e.ApellidoM} {e.Nombre} (ID: {e.Id})")),
-                        "Empleados sin salario", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if (sinSalario > 0)
+                {
+                    MessageBox.Show(this, $"{sinSalario} empleados no cuentan con un ingreso diario válido y no serán incluidos en esta captura.\n\nPuede completar sus datos desde Edición Central de Personal.",
+                        "Empleados sin ingreso diario", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
             }
 
             foreach (var emp in fuente)
             {
-                if (!esEspecial && emp.SalarioDiario == 0m) continue;
+                if (!esEspecial && emp.SalarioDiario <= 0m)
+                    continue;
 
                 int diasTrabajados;
 
